@@ -92,12 +92,15 @@ function drawToday() {
     : `<section class="panel" style="display:block"><h2>Not enough to dress you yet</h2><p style="margin:10px 0 18px">Add ${esc(S.missing.join(', ')) || 'more clothes'} that ${S.missing.length > 1 ? 'are' : 'is'} not in the laundry, and today's outfit appears here.</p><button class="btn" data-add>Add clothes</button></section>`}</div></div>`;
 }
 function applyWeather(w) { S.w = w; setSky({ kind: w.kind, phase: w.phase, wind: w.wind, heavy: /Heavy|Thunder/.test(w.words) ? 1 : /Light|drizzle/i.test(w.words) ? .2 : .55 }); restyle(); }
+const US = ['US', 'BS', 'BZ', 'KY', 'PW', 'LR'];
 async function refresh() {
   S.err = ''; try {
-    if (!S.place) { S.place = await wx.locate(async p => { if (S.place?.how === 'approximate') { S.place = p; await refresh(); } }); if (!mem.get('unit') && ['US', 'BS', 'BZ', 'KY', 'PW', 'LR'].includes(S.place.country)) fmt.unit = 'F'; }
-    tint();
+    if (!S.place) { S.place = await wx.locate(async p => { if (S.place?.how === 'approximate') { S.place = p; await refresh(); } }); }
+    if (S.place.country && !mem.get('unit') && US.includes(S.place.country)) fmt.unit = 'F';
+    tint(); if (!S.w && route() === 'today') drawToday();
     S.live = await wx.today(S.place); S.at = Date.now(); if (!S.sky) { applyWeather(S.live); if (route() === 'today') drawToday(); await askClaude(); }
-  } catch (e) { console.error(e); S.err = S.place ? 'The weather service could not be reached. Check your connection.' : 'Your location could not be found. Tap above to choose a city.'; }
+  } catch (e) { console.error(e); S.err = S.w ? 'The outfit could not be put together: ' + e.message : S.place ? 'The weather service could not be reached. Check your connection and try again.' : 'Your location could not be found. Tap above to choose a city.'; }
+  if (S.err && S.w) S.w = null;
   if (route() === 'today') drawToday();
 }
 const TEST = { sunny: [0, 27, 8, 0, 6], 'partly cloudy': [2, 19, 14, 10, 4], overcast: [3, 13, 16, 20, 1], rain: [63, 11, 24, 90, 1], thunderstorm: [95, 18, 38, 95, 2], snow: [73, -2, 12, 85, 1], fog: [45, 6, 4, 15, 1] };

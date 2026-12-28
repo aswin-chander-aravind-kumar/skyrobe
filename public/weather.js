@@ -1,5 +1,13 @@
 // Weather from Open-Meteo (no key needed). All temperatures are kept in °C.
-const get = async u => { const r = await fetch(u); if (!r.ok) throw Error('The weather service is not answering.'); return r.json(); };
+async function ask(u, ms, init = {}) {
+  const c = new AbortController(), t = setTimeout(() => c.abort(), ms);
+  try { const r = await fetch(u, { ...init, signal: c.signal }); if (!r.ok) throw Error('The weather service is not answering.'); return await r.json(); } finally { clearTimeout(t); }
+}
+// Straight from the browser first. If that stalls or something blocks it, the app's own server asks instead.
+const get = async u => {
+  try { return await ask(u, 7000); }
+  catch (e) { if (!/^https:\/\/[a-z-]+\.open-meteo\.com\//.test(u)) throw e; return ask('/api/weather', 15000, { method: 'POST', body: JSON.stringify({ url: u }) }); }
+};
 const pad = n => String(n).padStart(2, '0');
 export const iso = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 export const day = s => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
