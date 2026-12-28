@@ -1,0 +1,24 @@
+{
+  "interactionModel": {
+    "languageModel": {
+      "invocationName": "sky robe",
+      "intents": [
+        {
+          "name": "OutfitIntent",
+          "slots": [{ "name": "day", "type": "AMAZON.DATE" }],
+          "samples": ["what to wear", "what to wear {day}", "what should I wear", "what should I wear {day}", "what do I wear {day}", "what I need to wear", "what I need to wear {day}", "for my outfit", "for the outfit", "for {day} outfit", "what is my outfit", "what is my outfit for {day}", "for my outfit for {day}", "how should I dress {day}", "{day}", "what about {day}"]
+        },
+        {
+          "name": "WhyIntent",
+          "slots": [{ "name": "day", "type": "AMAZON.DATE" }],
+          "samples": ["why", "yes", "yes please", "tell me why", "why that outfit", "why these colours", "why these colors", "explain the outfit"]
+        },
+        { "name": "AMAZON.HelpIntent", "samples": [] },
+        { "name": "AMAZON.StopIntent", "samples": ["no", "no thanks"] },
+        { "name": "AMAZON.CancelIntent", "samples": [] },
+        { "name": "AMAZON.FallbackIntent", "samples": [] }
+      ],
+      "types": []
+    }
+  }
+}

@@ -1,0 +1,5 @@
+anthropic==2.25.0
+psycopg[binary]==3.3.11
+cryptography==51.0.1
+certifi==2026.11.20
+tzdata==2026.6

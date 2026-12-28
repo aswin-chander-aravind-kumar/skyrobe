@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><title>Sign in to {{name}}</title><meta name="robots" content="noindex">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#c3d4e0">
+<link rel="icon" href="/icon-192.png">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bodoni+Moda:opsz,wght@6..96,400;6..96,500&family=Hanken+Grotesk:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
+<link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/home.css">
+</head>
+<body class="site"><canvas id="season" aria-hidden="true" hidden></canvas>
+<main class="gate"><form method="post" action="/login"><h1>{{name}}</h1><label>Password<input type="password" name="password" id="password" autocomplete="current-password" required autofocus></label><p class="err" id="msg" role="alert" hidden></p><button class="btn">Sign in</button><a href="/">Back to the website</a></form></main>
+<script type="module">
+import { seasonFor, setSeason, runSeason } from '/season.js';
+setSeason(seasonFor(new Date())); runSeason(true);
+const m = { '?wrong': 'That password is not right.', '?wait': 'Too many tries. Wait 15 minutes and try again.' }[location.search], p = document.getElementById('msg');
+if (m) { p.textContent = m; p.hidden = false; }
+</script>
+</body>
+</html>

@@ -1,0 +1,9 @@
+# Private: your clothes, photos and keys stay off GitHub
+data/
+.env
+.env.*
+.venv/
+__pycache__/
+.vercel/
+.claude/
+.DS_Store

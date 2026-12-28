@@ -1,0 +1,282 @@
+import { garment, esc } from './garments.js';
+import { nameOf } from './color.js';
+import { setSky, runSky } from './sky.js';
+import { SEASONS, seasonFor, setSeason, runSeason } from './season.js';
+import * as wx from './weather.js';
+import { PLATES, CATS, OCC, roleOf, sortLook, plan, planTrip, explain, occasionFrom, fmt, say } from './stylist.js';
+import * as photo from './cutout.js';
+import { zip } from './zip.js';
+
+const $ = (s, r = document) => r.querySelector(s), main = $('#main'), sheet = $('#sheet');
+const mem = { get: k => { try { return JSON.parse(localStorage.getItem('w.' + k)); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem('w.' + k, JSON.stringify(v)); } catch { /* private window */ } } };
+const S = { items: [], wears: [], trips: [], ai: false, place: mem.get('place'), w: null, live: null, sky: null, occ: mem.get('occ') || 'everyday', looks: [], pick: 0, by: 'mac', shuffle: 0, note: '', must: null, cat: 'all', q: '', sort: 'new', trip: null, busy: false, msg: '', missing: [], err: '' };
+const id = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8), I = k => S.items.find(i => i.id === k), today = () => wx.iso(new Date());
+const cur = () => mem.get('cur') || '$', money = v => cur() + (v >= 100 ? Math.round(v) : v.toFixed(2));
+const tint = () => setSeason(SEASONS[mem.get('season')] ? mem.get('season') : seasonFor(new Date(), S.place?.lat));
+const nice = (s, o = { weekday: 'short', day: 'numeric', month: 'short' }) => wx.day(s).toLocaleDateString(undefined, o);
+
+async function api(path, method = 'GET', body) {
+  let r; try { r = await fetch('/api/' + path, { method, headers: { 'Content-Type': 'application/json' }, body: body && JSON.stringify(body) }); } catch { throw Error('The wardrobe server has stopped. Start it again with start.command.'); }
+  if (r.status === 401) { location.href = '/login'; throw Error('Please sign in again.'); }
+  const j = await r.json(); if (!r.ok) throw Error(j.error || 'Something went wrong.'); return j;
+}
+let tt; const toast = m => { const t = $('#toast'); t.textContent = m; t.classList.add('on'); clearTimeout(tt); tt = setTimeout(() => t.classList.remove('on'), 3600); };
+const safe = fn => async (...a) => { try { return await fn(...a); } catch (e) { console.error(e); toast(e.message); } };
+
+// ---------- shared pieces ----------
+const pic = (i, tight) => i.image ? `<img src="${esc(i.image)}" alt="${esc(i.name)}" loading="lazy">` : garment(i, tight);
+const wears = i => (i.wornBefore || 0) + S.wears.filter(w => w.items.includes(i.id)).length;
+function board(ids, tap) {
+  const all = sortLook(ids.map(I).filter(Boolean)), p = i => tap ? `<button class="piece" data-swap="${i.id}" title="Swap ${esc(i.name)}">${pic(i, true)}</button>` : `<span class="piece">${pic(i, true)}</span>`;
+  const up = all.filter(i => ['outer', 'mid', 'base'].includes(roleOf(i))), low = all.filter(i => ['bottom', 'shoes'].includes(roleOf(i))), ex = all.filter(i => !up.includes(i) && !low.includes(i));
+  return `<div class="board"><div class="n${up.length}">${up.map(p).join('')}</div><div>${low.map(p).join('')}${ex.length ? `<div class="extras">${ex.map(p).join('')}</div>` : ''}</div></div>`;
+}
+const swatches = ids => { const seen = new Set(); return `<div class="sw">${ids.map(I).filter(i => i && !['perfume', 'watch'].includes(i.category)).filter(i => !seen.has(nameOf(i.color)) && seen.add(nameOf(i.color))).map(i => `<span><i class="dot" style="background:${esc(i.color)}"></i>${nameOf(i.color)}</span>`).join('')}</div>`; };
+function open(html) { sheet.innerHTML = `<div class="in">${html}</div>`; if (!sheet.open) sheet.showModal(); sheet.scrollTop = 0; }
+const close = () => sheet.close(), head = (t, s = '') => `<header><div><h2>${t}</h2>${s ? `<p class="soft small">${s}</p>` : ''}</div><button class="x" data-close aria-label="Close">×</button></header>`;
+sheet.addEventListener('click', e => { if (e.target === sheet || e.target.closest('[data-close]')) close(); });
+
+// ---------- today ----------
+const recent = () => { const r = {}, now = wx.day(today()); for (const w of S.wears) { const d = Math.round((now - wx.day(w.date)) / 864e5); if (d > 0 && d < 8) for (const i of w.items) r[i] = Math.min(r[i] ?? 9, d); } return r; };
+function restyle() {
+  if (!S.w) return; const r = plan(S.items, S.w, { occasion: S.occ, seed: S.w.date + S.shuffle, recent: recent(), must: S.must, count: 3 });
+  S.looks = r.looks; S.missing = r.missing; S.pick = 0; S.by = 'mac';
+}
+const brief = w => ({ date: w.date, summary: w.words, feels_like_low_c: Math.round(w.feelsLo), feels_like_high_c: Math.round(w.feelsHi), rain_chance_percent: w.rain, rainiest_hour: w.rainAt, wind_kmh: Math.round(w.wind), uv_index: w.uv, kind: w.dayKind });
+const plate = n => { const p = PLATES.find(x => x.n === n); return p ? `<figure class="plate"><div>${p.colours.map(c => `<i style="background:${c[1]}" title="${esc(c[0])}"></i>`).join('')}</div><figcaption>Combination ${n}</figcaption></figure>` : ''; };
+const fromAI = l => { const all = l.item_ids.map(I).filter(Boolean); return { ids: sortLook(all).map(i => i.id), title: l.title, weather: l.weather_reason, colour: l.colour_reason, book: l.combination }; };
+async function askClaude(force) {
+  if (!S.ai || S.sky || S.must || !S.w || S.missing.length) return;
+  const key = [S.w.date, S.occ, S.place.name, S.note, S.items.filter(i => !i.laundry).length].join('|'), old = mem.get('ai');
+  const use = looks => { S.looks = looks.map(fromAI); S.pick = 0; S.by = 'claude'; };
+  if (!force && old?.key === key && old.looks.every(l => l.item_ids.every(I))) return use(old.looks);
+  S.busy = true; S.msg = ''; drawToday();
+  try { const r = await api('ai/style', 'POST', { weather: brief(S.w), occasion: S.occ, note: S.note }); mem.set('ai', { key, looks: r.looks }); use(r.looks); }
+  catch (e) { S.msg = e.message + ' Showing the on-device pick instead.'; }
+  S.busy = false; if (route() === 'today') drawToday();
+}
+const pin = '<svg viewBox="0 0 24 24"><path d="M12 21.500s7-6.300 7-11.700a7 7 0 1 0-14 0c0 5.400 7 11.700 7 11.700z"/><circle cx="12" cy="9.700" r="2.400"/></svg>';
+// Saves the coming week's outfits, so Alexa can read one out without the app being open.
+let voiceT = 0, voiceWas = '';
+function voiceSoon() { clearTimeout(voiceT); if (S.hosted && S.w && !S.sky && S.looks[S.pick]) voiceT = setTimeout(() => saveVoice().catch(e => console.warn('Alexa plan not saved:', e.message)), 1500); }
+async function saveVoice() {
+  const first = S.w.date, look = S.looks[S.pick], key = [first, S.occ, S.place.lat, S.place.lon, fmt.unit, look.ids, S.items.map(i => i.id + i.name + i.color + !!i.laundry)].join(); if (key === voiceWas) return;
+  const after = await wx.forTrip(S.place, wx.addDays(first, 1), wx.addDays(first, 6)), days = [], used = recent(), all = [[S.w, look], ...after.map(w => [w, null])];
+  all.forEach(([w, l], n) => { l ||= plan(S.items, w, { occasion: S.occ, seed: w.date + '0', recent: used, count: 1 }).looks[0]; if (!l) return; days.push({ date: w.date, ...spoken(l, w, S.place.name) }); for (const k in used) used[k]++; l.ids.forEach(i => used[i] = 1); });
+  await api('plans/week', 'PUT', { saved: today(), zone: Intl.DateTimeFormat().resolvedOptions().timeZone, days }); voiceWas = key;
+}
+function spoken(l, w, place) {
+  const a = l.ids.map(I).filter(Boolean), nm = i => i.name.replace(/&/g, 'and').replace(/,.*/, '').toLowerCase(), and = x => x.length < 2 ? x.join('') : x.slice(0, -1).join(', ') + ' and ' + x.at(-1);
+  const of = (...r) => a.filter(i => r.includes(roleOf(i))).map(nm), top = of('outer', 'mid', 'base'), rest = of('watch', 'belt', 'hat'), scent = of('perfume');
+  return { wear: `in ${place}, wear your ${top.length > 1 ? `${top[0]} over the ${and(top.slice(1))}` : top[0]}, with the ${and(of('bottom', 'shoes'))}.${rest.length ? ` Add the ${and(rest)}.` : ''}${scent.length ? ` For scent, ${scent[0]}.` : ''}`, why: `${l.weather} ${l.colour}`.replace(/°/g, ' degrees') };
+}
+function drawToday() {
+  voiceSoon();
+  const w = S.w, L = S.looks[S.pick], worn = S.wears.find(x => x.id === today());
+  if (!w) { main.innerHTML = `<div class="now"><button class="where" data-place>${pin}${S.place ? esc(S.place.name) : 'Finding where you are'}</button><h1>${S.err ? 'No weather yet' : 'Checking the sky'}</h1>${S.err ? `<p style="margin:10px 0 16px">${esc(S.err)}</p><button class="btn" data-retry>Try again</button>` : ''}</div>`; return; }
+  const alts = S.looks.map((l, i) => [l, i]).filter(([, i]) => i !== S.pick);
+  main.innerHTML = `<div class="today"><section class="now" aria-label="Weather now">
+    ${S.sky ? `<div class="preview">Previewing ${esc(S.sky)}</div><br>` : ''}
+    <button class="where" data-place>${pin}<span>${esc(S.place.name)}${S.place.how === 'approximate' ? ' (approximate)' : ''}</span></button>
+    <div class="temp"><b>${fmt.t(w.temp)}</b><span>${esc(w.words)}<small>Feels like ${fmt.t(w.feels)}</small><small>${fmt.t(w.hi)} high, ${fmt.t(w.lo)} low</small></span></div>
+    <div class="facts"><span>Rain ${w.rain}%</span><span>Wind ${Math.round(w.wind)} km/h</span><span>Humidity ${w.humidity}%</span><span>UV ${Math.round(w.uv)}</span></div>
+    <div class="hours">${w.hours.slice(0, 10).map((h, i) => `<div>${i ? new Date(2020, 0, 1, h.h).toLocaleTimeString(undefined, { hour: 'numeric' }) : 'Now'}<b>${fmt.t(i ? h.temp : w.temp)}</b><i>${h.rain >= 20 ? h.rain + '%' : '&nbsp;'}</i></div>`).join('')}</div>
+    <div class="ask"><form id="askf"><input id="note" maxlength="300" autocomplete="off" aria-label="Tell the stylist your plans" placeholder="Dinner with clients at 7" value="${esc(S.note)}"><button class="btn" ${S.busy ? 'disabled' : ''}>Style me</button></form><p>${S.msg ? esc(S.msg) : S.busy ? 'Claude is going through your wardrobe' : S.ai ? 'Tell Claude your plans, mood or dress code.' : 'Tell the stylist your plans for the day.'}</p></div>
+  </section><div class="r">${L ? `<section class="panel"><header><div><p class="by">Today's outfit, ${S.by === 'claude' ? 'styled by Claude' : 'styled from your wardrobe'}</p><h2>${esc(L.title)}</h2></div></header>
+    ${board(L.ids, true)}
+    <div class="why"><div><h3>Why it suits the weather</h3><p>${esc(L.weather)}</p></div><div><h3>Why the colours work</h3><p>${esc(L.colour)}</p>${plate(L.book)}</div></div>
+    <div class="acts">${S.sky ? '' : `<button class="btn" data-wear>${worn && worn.items.join() === L.ids.join() ? 'Wearing this today' : 'Wear this today'}</button>`}<button class="btn alt" data-shuffle>Shuffle</button></div>
+    <p class="small soft" style="margin-top:12px">${S.must ? `Built around your ${esc(say(S.must))}. <button class="link" data-free>Show any outfit</button>` : 'Tap any piece to swap it.'}</p>
+    <div class="occ chips" role="group" aria-label="Occasion">${Object.entries(OCC).map(([k, [n]]) => `<button class="chip" data-occ="${k}" aria-pressed="${k === S.occ}">${n}</button>`).join('')}</div></section>
+    ${alts.length ? `<section class="alts"><h2>${alts.length === 1 ? 'One alternative' : 'Two alternatives'}</h2>${alts.map(([l, i]) => `<article class="altc">${board(l.ids)}<div><h3>${esc(l.title)}</h3><p>${esc(l.colour.split(/(?<=\.)\s/)[0])}</p><button class="btn alt" data-pick="${i}">Choose this</button></div></article>`).join('')}</section>` : ''}`
+    : `<section class="panel" style="display:block"><h2>Not enough to dress you yet</h2><p style="margin:10px 0 18px">Add ${esc(S.missing.join(', ')) || 'more clothes'} that ${S.missing.length > 1 ? 'are' : 'is'} not in the laundry, and today's outfit appears here.</p><button class="btn" data-add>Add clothes</button></section>`}</div></div>`;
+}
+function applyWeather(w) { S.w = w; setSky({ kind: w.kind, phase: w.phase, wind: w.wind, heavy: /Heavy|Thunder/.test(w.words) ? 1 : /Light|drizzle/i.test(w.words) ? .2 : .55 }); restyle(); }
+async function refresh() {
+  S.err = ''; try {
+    if (!S.place) { S.place = await wx.locate(async p => { if (S.place?.how === 'approximate') { S.place = p; await refresh(); } }); if (!mem.get('unit') && ['US', 'BS', 'BZ', 'KY', 'PW', 'LR'].includes(S.place.country)) fmt.unit = 'F'; }
+    tint();
+    S.live = await wx.today(S.place); S.at = Date.now(); if (!S.sky) { applyWeather(S.live); if (route() === 'today') drawToday(); await askClaude(); }
+  } catch (e) { console.error(e); S.err = S.place ? 'The weather service could not be reached. Check your connection.' : 'Your location could not be found. Tap above to choose a city.'; }
+  if (route() === 'today') drawToday();
+}
+const TEST = { sunny: [0, 27, 8, 0, 6], 'partly cloudy': [2, 19, 14, 10, 4], overcast: [3, 13, 16, 20, 1], rain: [63, 11, 24, 90, 1], thunderstorm: [95, 18, 38, 95, 2], snow: [73, -2, 12, 85, 1], fog: [45, 6, 4, 15, 1] };
+function previewSky(k, phase) {
+  if (!k) { S.sky = null; applyWeather(S.live); drawToday(); askClaude().then(() => route() === 'today' && drawToday()); return; }
+  const [code, t, wind, rain, uv] = TEST[k]; S.sky = k + (phase === 'day' ? '' : ' at ' + (phase === 'dusk' ? 'sunset' : 'night'));
+  applyWeather({ ...S.live, code, temp: t, feels: t - 1, feelsLo: t - 4, feelsHi: t, hi: t + 1, lo: t - 6, wind, rain, uv, rainAt: 15, kind: wx.kindOf(code), dayKind: wx.kindOf(code), words: wx.wordsFor(code), phase, hours: S.live.hours.map((h, i) => ({ ...h, temp: t - Math.abs(i - 3) * .5, rain })) }); drawToday();
+}
+function placeSheet() {
+  open(`${head('Location and weather', S.place ? `Currently ${esc([S.place.name, S.place.region].filter(Boolean).join(', '))}` : '')}
+    <button class="btn" data-gps>Use my current location</button>
+    <label>Or choose a city<div class="pick"><input id="city" autocomplete="off" placeholder="Lisbon"><div class="opts" id="cityo" style="position:static;box-shadow:none"></div></div></label>
+    <div class="two"><label>Temperature<select id="unit"><option value="C">Celsius</option><option value="F" ${fmt.unit === 'F' ? 'selected' : ''}>Fahrenheit</option></select></label><label>Currency<select id="cur">${['$', '£', '€', '₹', '¥', 'A$', 'C$', 'AED '].map(c => `<option ${c === cur() ? 'selected' : ''} value="${c}">${c}</option>`).join('')}</select></label></div>
+    <label>Season colours<select id="season-pick"><option value="">Automatic, from the date and your location</option>${Object.keys(SEASONS).map(k => `<option value="${k}" ${k === mem.get('season') ? 'selected' : ''}>${k[0].toUpperCase() + k.slice(1)}</option>`).join('')}</select></label>
+    ${S.live ? `<div><h3>Preview another sky</h3><p class="soft small" style="margin-bottom:10px">See the animation and what you would wear.</p><label style="margin-bottom:12px">Time of day<select id="phase"><option value="day">Day</option><option value="dusk">Sunset</option><option value="night">Night</option></select></label><div class="chips" style="flex-wrap:wrap">${Object.keys(TEST).map(k => `<button class="chip" data-sky="${k}">${k[0].toUpperCase() + k.slice(1)}</button>`).join('')}${S.sky ? '<button class="chip" data-sky="">Back to live weather</button>' : ''}</div></div>` : ''}
+    <div class="acts"><button class="btn alt" data-backup>Download a backup</button>${S.hosted ? '<form method="post" action="/logout"><button class="btn alt">Sign out</button></form>' : ''}</div>`);
+  if (S.live && S.w) $('#phase').value = S.w.phase;
+  cityPicker($('#city'), $('#cityo'), p => { S.place = { ...p, how: 'chosen' }; mem.set('place', S.place); go(); });
+}
+const go = () => { S.sky = null; S.w = null; close(); drawToday(); refresh(); };
+function cityPicker(inp, box, done) {
+  let n = 0, tm; inp.addEventListener('input', () => { clearTimeout(tm); const q = inp.value.trim(), k = ++n; if (q.length < 2) return box.replaceChildren(); tm = setTimeout(async () => {
+    try { const r = await wx.search(q); if (k !== n) return; box.innerHTML = r.length ? r.map((p, i) => `<button type="button" data-i="${i}">${esc(p.name)}<span>${esc(p.region)}</span></button>`).join('') : '<p class="small soft" style="padding:12px 14px">No place with that name.</p>'; box.onclick = e => { const b = e.target.closest('[data-i]'); if (b) { n++; box.replaceChildren(); done(r[b.dataset.i]); } }; } catch { box.innerHTML = '<p class="small soft" style="padding:12px 14px">Place search is not answering.</p>'; } }, 250); });
+}
+function swapSheet(k) {
+  const old = I(k), L = S.looks[S.pick], pool = S.items.filter(i => !i.laundry && i.id !== k && (roleOf(old) === 'base' || roleOf(old) === 'mid' || roleOf(old) === 'outer' ? roleOf(i) === roleOf(old) : roleOf(i) === roleOf(old)));
+  open(`${head('Swap the ' + esc(say(old)), esc(old.name))}<div class="grid" style="grid-template-columns:repeat(3,1fr)">${pool.map(i => card(i, 'data-to')).join('') || '<p class="soft">Nothing else of this kind is available.</p>'}</div><div class="acts">${['top', 'bottom', 'shoes'].includes(roleOf(old)) ? '' : `<button class="btn alt" data-to="">Leave it out</button>`}<button class="btn alt" data-around="${old.id}">Build an outfit around it</button></div>`);
+  sheet.querySelectorAll('[data-to]').forEach(b => b.onclick = () => {
+    const ids = L.ids.filter(x => x !== k).concat(b.dataset.to || []), all = sortLook(ids.map(I));
+    if (!all.some(i => ['base', 'mid'].includes(roleOf(i)))) return toast('Keep at least one top in the outfit.');
+    S.looks[S.pick] = { ids: all.map(i => i.id), ...explain(all, S.w, S.occ) }; S.by = 'mac'; close(); drawToday();
+  });
+}
+
+// ---------- collection ----------
+function card(i, attr = 'data-item') {
+  const n = wears(i), v = +i.price ? `${money(i.price / Math.max(1, n))} per wear` : '';
+  return `<button class="item ${i.laundry ? 'off' : ''}" ${attr}="${i.id}"><span class="pic">${pic(i)}${i.fav ? '<svg class="fav" viewBox="0 0 24 24" aria-label="Favourite"><path d="M12 21C5 15.500 2.500 12 2.500 8.300A4.800 4.800 0 0 1 12 6.500a4.800 4.800 0 0 1 9.500 1.800C21.500 12 19 15.500 12 21z"/></svg>' : ''}${i.laundry ? '<em>In the laundry</em>' : ''}</span><b>${esc(i.name)}</b><span class="small">${attr === 'data-item' ? [v, n + (n === 1 ? ' wear' : ' wears')].filter(Boolean).join(', ') : nameOf(i.color)}</span></button>`;
+}
+const SORT = { new: ['Newest', (a, b) => (b.created || 0) - (a.created || 0)], most: ['Most worn', (a, b) => wears(b) - wears(a)], least: ['Least worn', (a, b) => wears(a) - wears(b)], value: ['Best value', (a, b) => (a.price || 1e9) / Math.max(1, wears(a)) - (b.price || 1e9) / Math.max(1, wears(b))], name: ['Name', (a, b) => a.name.localeCompare(b.name)] };
+const cells = () => {
+  const q = S.q.toLowerCase(), list = S.items.filter(i => (S.cat === 'all' || i.category === S.cat) && (!q || [i.name, nameOf(i.color), i.material, i.brand, i.pattern].join(' ').toLowerCase().includes(q))).sort(SORT[S.sort][1]);
+  return list.map(i => card(i)).join('') || `<div class="empty"><h2>${q ? 'No matches' : 'Nothing here yet'}</h2><p class="soft">${q ? 'Try a colour, a material or part of the name.' : 'Lay the piece flat on a plain floor or bed, take a photo, and add it here.'}</p>${q ? '' : '<button class="btn" data-add>Add clothes</button>'}</div>`;
+};
+function drawCollection() {
+  const samples = S.items.filter(i => i.sample).length, n = c => S.items.filter(i => i.category === c).length;
+  main.innerHTML = `<div class="top"><div><h1>My wardrobe</h1><p>${S.items.length} ${S.items.length === 1 ? 'piece' : 'pieces'}${S.items.some(i => i.laundry) ? `, ${S.items.filter(i => i.laundry).length} in the laundry` : ''}</p></div><div class="tools"><input id="q" type="search" placeholder="Search colour, material, name" aria-label="Search" value="${esc(S.q)}"><select id="sort" aria-label="Sort">${Object.entries(SORT).map(([k, [t]]) => `<option value="${k}" ${k === S.sort ? 'selected' : ''}>${t}</option>`).join('')}</select></div></div>
+  ${samples ? `<div class="note"><span>${samples} sample pieces are here so you can try the app. Remove them once your own clothes are in.</span><button class="link" data-clear>Remove samples</button></div>` : ''}
+  <div class="tabs" role="group" aria-label="Category"><button data-cat="all" aria-pressed="${S.cat === 'all'}">All<small>${S.items.length}</small></button>${CATS.map(([k, t]) => `<button data-cat="${k}" aria-pressed="${S.cat === k}">${t}<small>${n(k)}</small></button>`).join('')}</div><div class="grid" id="cells">${cells()}</div>`;
+}
+
+// ---------- add and edit ----------
+let queue = [], draft = null;
+const KINDS = { jacket: [['zip', 'Zip or casual'], ['coat', 'Overcoat or blazer'], ['puffer', 'Puffer']], shoes: [['sneaker', 'Sneakers'], ['boot', 'Boots'], ['loafer', 'Loafers or dress shoes']], hat: [['cap', 'Cap or hat'], ['beanie', 'Beanie']], watch: [['', 'Strap'], ['steel', 'Metal bracelet']] };
+const WARM = { shirt: 2, tshirt: 1, sweatshirt: 3, hoodie: 4, quarterzip: 3, jacket: 3, pants: 2, shorts: 1, shoes: 2, watch: 1, belt: 1, hat: 1, perfume: 3 }, FORM = { shirt: 4, tshirt: 2, sweatshirt: 2, hoodie: 1, quarterzip: 3, jacket: 3, pants: 3, shorts: 2, shoes: 2, watch: 3, belt: 3, hat: 1, perfume: 3 };
+async function next() {
+  const f = queue.shift(); if (!f) return;
+  const src = await photo.load(f), c = photo.cut(src, 30), use = c || src;
+  draft = { src, cut: c, useCut: !!c, tol: 30 };
+  const cat = S.cat !== 'all' ? S.cat : 'shirt';
+  form({ id: id(), name: '', category: cat, color: photo.mainColour(use), pattern: 'solid', material: '', warmth: WARM[cat], formality: FORM[cat], created: Date.now(), wornBefore: 0 }, true);
+  if (S.ai) tag(); 
+}
+async function tag() {
+  const d = draft, b = $('#tagmsg'); if (b) b.textContent = 'Claude is reading the photo';
+  try { const t = await api('ai/tag', 'POST', { image: d.src.toDataURL('image/jpeg', .85) }); if (draft !== d || !sheet.open) return; const F = $('#itemf').elements; for (const k of ['name', 'category', 'color', 'pattern', 'material', 'warmth', 'formality']) F[k].value = t[k]; F.waterproof.checked = t.waterproof; kinds(); $('#cname').textContent = nameOf(t.color); if ($('#tagmsg')) $('#tagmsg').textContent = 'Filled in by Claude. Change anything that looks wrong.'; }
+  catch (e) { if ($('#tagmsg')) $('#tagmsg').textContent = e.message + ' You can fill it in yourself.'; }
+}
+const kinds = v => { const F = $('#itemf').elements, k = KINDS[F.category.value]; $('#kindw').hidden = !k; F.kind.innerHTML = (k || [['', '']]).map(([a, b]) => `<option value="${a}" ${a === v ? 'selected' : ''}>${b}</option>`).join(''); const p = F.category.value === 'perfume'; $('#wl').textContent = p ? 'Scent' : 'Warmth'; $('#we').innerHTML = p ? '<span>Fresh</span><span>Rich</span>' : '<span>Light</span><span>Heavy winter</span>'; };
+function form(i, isNew) {
+  const opt = (a, v) => a.map(([k, t]) => `<option value="${k}" ${k === v ? 'selected' : ''}>${t}</option>`).join('');
+  open(`${head(isNew ? 'Add a piece' : esc(i.name), isNew ? (queue.length ? `${queue.length} more after this` : '') : `Worn ${wears(i)} times`)}
+  <form id="itemf" style="display:grid;gap:16px"><div class="big ${isNew ? 't' : ''}" id="prev">${isNew ? '' : pic(i)}</div>
+  ${isNew && draft ? `<div class="two"><label class="ck"><input type="checkbox" id="cutc" ${draft.useCut ? 'checked' : ''}>Remove background</label><label>Strength<input type="range" id="tol" min="10" max="80" value="30"></label></div>` : ''}<p class="small soft" id="tagmsg"></p>
+  <label>Name<input name="name" id="f-name" required maxlength="60" placeholder="Navy linen shirt" value="${esc(i.name)}"></label>
+  <div class="two"><label>Category<select name="category" id="f-cat">${opt(CATS.map(c => [c[0], c[1]]), i.category)}</select></label><label id="kindw">Type<select name="kind" id="f-kind"></select></label></div>
+  <div class="two"><label>Colour<span class="colr"><input type="color" name="color" id="f-color" value="${esc(i.color)}"><span id="cname">${nameOf(i.color)}</span></span></label><label>Pattern<select name="pattern" id="f-pat">${opt([['solid', 'Plain'], ['stripe', 'Striped'], ['check', 'Checked'], ['denim', 'Denim'], ['knit', 'Knit']], i.pattern)}</select></label></div>
+  <div class="two"><label><span id="wl">Warmth</span><input type="range" name="warmth" id="f-warm" min="1" max="5" value="${+i.warmth}"><span class="ends" id="we"></span></label><label>Dressiness<input type="range" name="formality" id="f-form" min="1" max="5" value="${+i.formality}"><span class="ends"><span>Sporty</span><span>Formal</span></span></label></div>
+  <div class="two"><label>Material<input name="material" id="f-mat" maxlength="40" placeholder="Linen" value="${esc(i.material)}"></label><label>Price<input name="price" id="f-price" type="number" min="0" step="0.01" inputmode="decimal" placeholder="Optional" value="${esc(i.price)}"></label></div>
+  <div class="two" style="gap:0 14px"><label class="ck"><input type="checkbox" name="waterproof" id="f-wp" ${i.waterproof ? 'checked' : ''}>Waterproof</label><label class="ck"><input type="checkbox" name="fav" id="f-fav" ${i.fav ? 'checked' : ''}>Favourite</label><label class="ck"><input type="checkbox" name="laundry" id="f-l" ${i.laundry ? 'checked' : ''}>In the laundry</label></div>
+  <div class="acts"><button class="btn">${isNew ? 'Add to wardrobe' : 'Save'}</button>${isNew ? '' : `<button type="button" class="btn alt" data-around="${i.id}">Build an outfit</button><button type="button" class="btn bad" data-del="${i.id}">Delete</button>`}</div></form>`);
+  kinds(i.kind); const F = $('#itemf'), show = () => { const c = draft.useCut && draft.cut ? draft.cut : draft.src; $('#prev').replaceChildren(Object.assign(new Image(), { src: photo.toUrl(c), alt: 'Your photo' })); };
+  if (isNew) { show(); $('#cutc').onchange = e => { draft.useCut = e.target.checked; if (draft.useCut && !draft.cut) toast('No plain background found. Try changing the strength.'); show(); }; $('#tol').onchange = e => { draft.cut = photo.cut(draft.src, +e.target.value); if (!draft.cut) toast('That strength removes too much or too little.'); show(); }; if (!draft.cut) $('#tagmsg').textContent = 'The background is too busy to remove, so the whole photo is kept.'; }
+  F.elements.category.onchange = e => { kinds(); if (isNew) { F.elements.warmth.value = WARM[e.target.value]; F.elements.formality.value = FORM[e.target.value]; } };
+  F.elements.color.oninput = e => $('#cname').textContent = nameOf(e.target.value);
+  F.onsubmit = safe(async e => {
+    e.preventDefault(); const d = new FormData(F), b = F.querySelector('.acts .btn'); b.disabled = true;
+    try { const row = { ...i, ...Object.fromEntries(d), warmth: +d.get('warmth'), formality: +d.get('formality'), price: +d.get('price') || null, colorName: nameOf(d.get('color')) }; for (const k of ['waterproof', 'fav', 'laundry']) row[k] = d.has(k);
+      if (isNew) row.image = (await api('image', 'POST', { image: photo.toUrl(draft.useCut && draft.cut ? draft.cut : draft.src) })).url;
+      await api('items/' + row.id, 'PUT', row); S.items = S.items.filter(x => x.id !== row.id).concat(row);
+    } finally { b.disabled = false; }
+    toast(isNew ? 'Added to your wardrobe' : 'Saved'); restyle(); if (queue.length) { draw(); await next(); } else { close(); draw(); }
+  });
+}
+
+// ---------- trips ----------
+let dest = null;
+const PURP = { everyday: 'Sightseeing', work: 'Business', evening: 'Smart evenings', active: 'Outdoors' };
+function drawTrips() {
+  const t = S.trips.find(x => x.id === S.trip); if (t) return drawTrip(t);
+  const a = wx.addDays(today(), 3), b = wx.addDays(today(), 6);
+  main.innerHTML = `<h1>Where to next?</h1><p class="soft" style="margin-top:8px;max-width:56ch">Pick a place and dates. You get an outfit for each day, matched to the weather there, and one packing list.</p>
+  <form class="newtrip" id="tripf"><label class="pick">Destination<input id="dest" autocomplete="off" required placeholder="Kyoto" value="${dest ? esc(dest.name) : ''}"><div class="opts" id="desto"></div></label><label class="half">From<input id="from" type="date" required min="${today()}" value="${a}"></label><label class="half">Until<input id="to" type="date" required min="${today()}" value="${b}"></label>
+  <div><h3 style="margin-bottom:8px">Mostly for</h3><div class="chips" role="group" id="purp">${Object.entries(PURP).map(([k, n], i) => `<button type="button" class="chip" data-p="${k}" aria-pressed="${!i}">${n}</button>`).join('')}</div></div>${S.ai ? '<label>Anything else<input id="tnote" maxlength="300" placeholder="One formal dinner on the last night, carry-on only"></label>' : ''}<div><button class="btn">Plan my outfits</button> <span class="err" id="terr"></span></div></form>
+  ${S.trips.length ? `<h2 style="margin-bottom:8px">Your trips</h2><div class="trips">${[...S.trips].sort((x, y) => x.from < y.from ? -1 : 1).map(x => `<button data-trip="${x.id}"><b>${esc(x.place.name)}</b><span class="soft">${nice(x.from)} to ${nice(x.to)}</span></button>`).join('')}</div>` : ''}`;
+  cityPicker($('#dest'), $('#desto'), p => { dest = p; $('#dest').value = p.name; }); $('#dest').addEventListener('input', () => dest = null);
+  $('#from').onchange = e => { if ($('#to').value < e.target.value) $('#to').value = wx.addDays(e.target.value, 3); $('#to').min = e.target.value; };
+  $('#purp').onclick = e => { const b = e.target.closest('.chip'); if (b) $('#purp').querySelectorAll('.chip').forEach(c => c.setAttribute('aria-pressed', c === b)); };
+  $('#tripf').onsubmit = async e => {
+    e.preventDefault(); const er = $('#terr'), btn = e.target.querySelector('.btn'), from = $('#from').value, to = $('#to').value; er.textContent = '';
+    const occ = $('#purp [aria-pressed=true]').dataset.p, note = $('#tnote')?.value || '';
+    if (to < from) return er.textContent = 'The end date is before the start.'; if (to > wx.addDays(from, 20)) return er.textContent = 'Plan up to 21 days at a time.';
+    btn.disabled = true; btn.textContent = 'Checking the weather there';
+    try {
+      if (!dest) { dest = (await wx.search($('#dest').value.trim()))[0]; if (!dest) throw Error('No place with that name.'); }
+      const days = await wx.forTrip(dest, from, to); if (!days.length) throw Error('No weather data for those dates.');
+      const t = { id: id(), place: dest, from, to, days, occs: days.map(() => occ), seeds: days.map(() => 0), packed: [], by: 'mac' }; t.looks = planTrip(S.items, days, t.occs);
+      if (t.looks.every(l => !l)) throw Error('Add a top, a bottom and shoes to your wardrobe first.');
+      if (S.ai) { btn.textContent = 'Claude is packing'; try { const r = await api('ai/trip', 'POST', { place: dest.name, days: days.map((d, i) => ({ ...brief(d), occasion: PURP[t.occs[i]] })), note }); r.days.forEach(d => { const n = days.findIndex(x => x.date === d.date); if (n >= 0) t.looks[n] = fromAI(d); }); if (r.days.length) t.by = 'claude'; } catch (x) { toast(x.message + ' Planned on this Mac instead.'); } }
+      await saveTrip(t); S.trip = t.id; dest = null; drawTrips(); scrollTo(0, 0);
+    } catch (x) { console.error(x); er.textContent = x.message; btn.disabled = false; btn.textContent = 'Plan my outfits'; }
+  };
+}
+const saveTrip = async t => { await api('trips/' + t.id, 'PUT', t); S.trips = S.trips.filter(x => x.id !== t.id).concat(t); };
+function drawTrip(t) {
+  const use = {}; t.looks.forEach(l => l?.ids.forEach(i => I(i) && (use[i] = (use[i] || 0) + 1))); const pieces = sortLook(Object.keys(use).map(I)), n = t.days.length;
+  const los = Math.min(...t.days.map(d => d.lo)), his = Math.max(...t.days.map(d => d.hi)), wet = t.days.filter(d => d.rain >= 45).length, typ = t.days.filter(d => d.source === 'typical').length;
+  const ess = [['Underwear', n + 1], ['Socks', n + 1], ...(wet ? [['Umbrella', 1]] : []), ...(his >= 26 ? [['Sunscreen', 1]] : [])];
+  const li = (k, name, c) => `<li><label><input type="checkbox" data-pack="${esc(k)}" ${t.packed.includes(k) ? 'checked' : ''}>${esc(name)}<small>${c}</small></label></li>`;
+  main.innerHTML = `<button class="link" data-back>All trips</button><h1>${esc(t.place.name)}, ${n} ${n === 1 ? 'day' : 'days'}</h1><p class="soft" style="margin:10px 0 24px;max-width:64ch">${nice(t.from)} to ${nice(t.to)}. Between ${fmt.t(los)} and ${fmt.t(his)}, with ${wet ? wet + (wet === 1 ? ' wet day' : ' wet days') : 'mostly dry weather'}. ${typ ? `${typ === n ? 'These dates are' : typ + ' of these days are'} too far ahead for a forecast, so ${typ === n ? 'this is' : 'they use'} the average of the same dates in the last three years.` : 'Based on the live forecast when you planned it.'} ${t.by === 'claude' ? 'Styled by Claude.' : ''}</p>
+  <div class="days">${t.days.map((d, i) => { const l = t.looks[i]; return `<article class="dayc"><header><div><h3>${nice(d.date, { weekday: 'long' })}</h3><span class="soft small">${nice(d.date, { day: 'numeric', month: 'long' })}</span></div><div class="t">${fmt.t(d.hi)} / ${fmt.t(d.lo)}<div class="soft small" style="font-weight:400">${d.source === 'typical' ? 'Typically ' + d.rain + '% rain' : esc(d.words) + ', ' + d.rain + '% rain'}</div></div></header>${l ? board(l.ids) + `<h3>${esc(l.title)}</h3><p>${esc(l.weather)}</p>` : '<p>Not enough clean clothes for this day.</p>'}<footer><select data-docc="${i}" aria-label="Plan for ${nice(d.date)}">${Object.entries(PURP).map(([k, v]) => `<option value="${k}" ${k === t.occs[i] ? 'selected' : ''}>${v}</option>`).join('')}</select><button class="btn alt" data-dsh="${i}">Shuffle</button></footer></article>`; }).join('')}</div>
+  <section class="pack"><h2>Pack ${pieces.length} pieces</h2><p>They make ${t.looks.filter(Boolean).length} outfits. Wear the bulkiest jacket and shoes on the journey.</p><ul>${pieces.map(i => li(i.id, i.name, use[i.id] + (use[i.id] === 1 ? ' day' : ' days'))).join('')}${ess.map(([a, c]) => li('x-' + a, a, 'Bring ' + c)).join('')}</ul></section>
+  <button class="btn bad" data-deltrip>Delete this trip</button>`;
+  const redo = safe(async i => { const o = {}; t.looks.forEach((l, k) => k !== i && l?.ids.forEach(x => o[x] = (o[x] || 0) + 1)); const old = t.looks[i]; const top = old && t.seeds[i] ? old.ids.filter(x => ['base', 'mid'].includes(roleOf(I(x) || {}))) : []; const r = plan(S.items, t.days[i], { occasion: t.occs[i], used: o, trip: true, count: 1, seed: 'd' + i + t.seeds[i], avoid: top }); t.looks[i] = r.looks[0] || plan(S.items, t.days[i], { occasion: t.occs[i], used: o, trip: true, count: 1, seed: 'd' + i + t.seeds[i] }).looks[0] || null; await saveTrip(t); const y = scrollY; drawTrip(t); scrollTo(0, y); });
+  main.querySelectorAll('[data-docc]').forEach(s => s.onchange = () => { t.occs[+s.dataset.docc] = s.value; redo(+s.dataset.docc); });
+  main.querySelectorAll('[data-dsh]').forEach(b => b.onclick = () => { const i = +b.dataset.dsh; t.seeds[i]++; redo(i); });
+  main.querySelectorAll('[data-pack]').forEach(c => c.onchange = safe(async () => { t.packed = t.packed.filter(k => k !== c.dataset.pack).concat(c.checked ? c.dataset.pack : []); await saveTrip(t); }));
+}
+
+async function backup() {
+  const st = await api('state'), files = [{ name: 'wardrobe.json', data: new TextEncoder().encode(JSON.stringify({ items: st.items, wears: st.wears, trips: st.trips }, null, 1)) }];
+  for (const i of st.items) if (i.image) { const r = await fetch(i.image); if (!r.ok) throw Error('A photo could not be read, so no backup was made: ' + i.name); files.push({ name: i.image.slice(1), data: new Uint8Array(await r.arrayBuffer()) }); }
+  const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(zip(files)), download: `skyrobe-${today()}.zip` }); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 6e4);
+}
+
+// ---------- events ----------
+const confirmSheet = (title, text, label, fn) => { open(`${head(title)}<p>${text}</p><div class="acts"><button class="btn" id="yes">${label}</button><button class="btn alt" data-close>Keep</button></div>`); $('#yes').onclick = safe(async () => { await fn(); close(); draw(); }); };
+document.addEventListener('click', safe(async e => {
+  const b = e.target.closest('button'); if (!b) return; const d = b.dataset, has = k => k in d;
+  if (b.id === 'add' || has('add')) $('#files').click();
+  else if (has('place')) placeSheet();
+  else if (has('retry')) { S.err = ''; drawToday(); refresh(); }
+  else if (has('gps')) { mem.set('place', null); S.place = null; go(); }
+  else if (has('sky')) { const p = $('#phase').value; close(); previewSky(d.sky, p); }
+  else if (has('occ')) { S.occ = d.occ; mem.set('occ', S.occ); S.must = null; restyle(); drawToday(); await askClaude(); drawToday(); }
+  else if (has('shuffle')) { S.shuffle++; const was = S.looks[S.pick].ids.join(); restyle(); if (S.looks[0]?.ids.join() === was && S.looks[1]) S.looks.push(S.looks.shift()); drawToday(); }
+  else if (has('free')) { S.must = null; restyle(); drawToday(); }
+  else if (has('pick')) { S.pick = +d.pick; drawToday(); $('.panel').scrollIntoView({ block: 'nearest' }); }
+  else if (has('swap')) swapSheet(d.swap);
+  else if (has('around')) { const i = I(d.around); if (i.laundry) return toast('That piece is in the laundry.'); if (!S.live) return toast('Waiting for the weather. Try again in a moment.'); S.must = i; restyle(); close(); if (route() === 'today') drawToday(); else location.hash = 'today'; scrollTo(0, 0); }
+  else if (has('wear')) { const w = { id: today(), date: today(), items: S.looks[S.pick].ids }; await api('wears/' + w.id, 'PUT', w); S.wears = S.wears.filter(x => x.id !== w.id).concat(w); drawToday(); toast('Logged. Tomorrow will avoid repeating these.'); }
+  else if (has('cat')) { S.cat = d.cat; $('.tabs').querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x === b)); $('#cells').innerHTML = cells(); b.scrollIntoView({ inline: 'center', block: 'nearest' }); }
+  else if (has('item')) form(I(d.item), false);
+  else if (has('del')) { const i = I(d.del); confirmSheet('Delete this piece?', `${esc(i.name)} and its photo will be removed for good.`, 'Delete', async () => { await api('items/' + i.id, 'DELETE'); S.items = S.items.filter(x => x !== i); restyle(); }); }
+  else if (has('clear')) confirmSheet('Remove the samples?', 'Every sample piece goes, along with any trips planned with them. Clothes you added stay.', 'Remove samples', async () => { await api('clear-samples', 'POST', {}); Object.assign(S, await api('state')); S.trip = null; restyle(); });
+  else if (has('backup')) { b.disabled = true; b.textContent = 'Collecting your photos'; try { await backup(); } finally { b.disabled = false; b.textContent = 'Download a backup'; } }
+  else if (has('trip')) { S.trip = d.trip; drawTrips(); scrollTo(0, 0); }
+  else if (has('back')) { S.trip = null; drawTrips(); }
+  else if (has('deltrip')) confirmSheet('Delete this trip?', 'The outfits and packing list will be removed. Your clothes stay.', 'Delete trip', async () => { await api('trips/' + S.trip, 'DELETE'); S.trips = S.trips.filter(t => t.id !== S.trip); S.trip = null; });
+}));
+document.addEventListener('submit', safe(async e => { if (e.target.id !== 'askf') return; e.preventDefault(); S.note = $('#note').value.trim(); const o = occasionFrom(S.note); if (o) S.occ = o; S.must = null; S.shuffle++; restyle(); if (S.ai && !S.sky) return askClaude(true); S.msg = o ? `Dressed for ${OCC[o][0].toLowerCase()}. Connect Claude for more specific requests.` : S.note ? 'Without Claude, the stylist only understands plans such as work, dinner, gym or coffee.' : ''; drawToday(); }));
+document.addEventListener('input', e => { if (e.target.id === 'q') { S.q = e.target.value; $('#cells').innerHTML = cells(); } });
+document.addEventListener('change', e => { const t = e.target; if (t.id === 'sort') { S.sort = t.value; $('#cells').innerHTML = cells(); } if (t.id === 'unit') { fmt.unit = t.value; mem.set('unit', t.value); const by = S.by; if (by === 'mac') S.looks = S.looks.map(l => ({ ids: l.ids, ...explain(l.ids.map(I), S.w, S.occ) })); draw(); } if (t.id === 'season-pick') { mem.set('season', t.value); tint(); } if (t.id === 'cur') { mem.set('cur', t.value); draw(); } });
+$('#files').addEventListener('change', safe(async e => { queue = [...e.target.files]; e.target.value = ''; await next(); }));
+
+const route = () => ['collection', 'trips'].includes(location.hash.slice(1)) ? location.hash.slice(1) : 'today';
+function draw() { const r = route(); document.body.className = r === 'today' ? 'home' : ''; tint(); runSky(r === 'today'); runSeason(r !== 'today'); document.querySelectorAll('nav a').forEach(a => a.hash === '#' + r ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current')); ({ today: drawToday, collection: drawCollection, trips: drawTrips })[r](); }
+addEventListener('hashchange', () => { close(); draw(); scrollTo(0, 0); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden && S.at && Date.now() - S.at > 18e5 && !S.sky && !sheet.open) refresh(); });
+fmt.unit = mem.get('unit') || 'C';
+draw();
+try { Object.assign(S, await api('state')); draw(); refresh(); } catch (e) { S.err = e.message; draw(); }
