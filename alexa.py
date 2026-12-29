@@ -11,6 +11,14 @@ from datetime import datetime, timedelta, timezone
 from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
 
+# What someone says they are doing, and the kind of outfit it needs. The first match wins.
+PLANS = (
+    ("active", r"gym|\b(?:a|for a|go(?:ing)?) run|\brunning(?! errands)|\bhik|sport|training|walk the dog|cycl|work(?:ing)? ?out|exercis|tennis|golf"),
+    ("special", r"wedding|party|gala|anniversary|ceremony|birthday|graduation|special|black tie|formal|engagement"),
+    ("everyday", r"lunch|brunch|breakfast|coffee|errand|shopping|casual|relax|travel|airport|weekend|every ?day|movie"),
+    ("work", r"\bwork|office|\bmeeting(?! (?:my |some |with )?(?:friend|people))|client|interview|business|conference|presentation"),
+    ("evening", r"friend|dinner|date|theat|drinks|evening|club|out\b|\bbar\b|restaurant|concert"),
+)
 CERTS = {}  # signing certificates already checked, by address
 
 
@@ -84,6 +92,10 @@ def say(text, end=True, session=None):
     return {"version": "1.0", "sessionAttributes": session or {}, "response": out}
 
 
+def occasion(text):
+    return next((k for k, words in PLANS if re.search(words, text, re.I)), None)
+
+
 def answer(body, plan):
     req = body["request"]
     if req["type"] == "SessionEndedRequest":
@@ -92,16 +104,21 @@ def answer(body, plan):
     name = intent.get("name")
     if name in ("AMAZON.StopIntent", "AMAZON.CancelIntent", "AMAZON.NavigateHomeIntent"):
         return say("Have a good day.")
-    if name not in ("OutfitIntent", "WhyIntent"):
-        return say("Ask me what to wear today or tomorrow, or ask why.", False)
+    if name not in ("OutfitIntent", "PlanIntent", "WhyIntent"):
+        return say("Ask me what to wear today or tomorrow, or tell me your plans, like: I'm going out with friends.", False)
     try:
         now = datetime.now(ZoneInfo((plan or {}).get("zone") or "UTC"))
     except Exception:
         now = datetime.now(timezone.utc)
     today = now.date()
-    asked = (intent.get("slots") or {}).get("day", {}).get("value") or ""
+    slots, before = intent.get("slots") or {}, body.get("session", {}).get("attributes") or {}
+    asked = slots.get("day", {}).get("value") or ""
+    said = re.sub(r"[^\w' -]", "", slots.get("plan", {}).get("value") or "")[:80].strip()
+    kind = occasion(said)
+    if name == "PlanIntent" and not kind:
+        return say("What are your plans? You can say dinner, work, a party, the gym or going out with friends.", False)
     if name == "WhyIntent":
-        asked = asked or (body.get("session", {}).get("attributes") or {}).get("day") or ""
+        asked, kind = asked or before.get("day") or "", before.get("plan")
     if asked and not re.fullmatch(r"\d{4}-\d{2}-\d{2}", asked):
         return say("I can answer for a single day, like today or Friday.", False)
     day = asked or today.isoformat()
@@ -109,10 +126,16 @@ def answer(body, plan):
     if not look:
         return say("I have no outfit saved for that day. Open Skyrobe on your phone or computer once, "
                    "and it will plan the coming week.")
+    if kind:
+        look = (look.get("plans") or {}).get(kind)
+        if not look:
+            return say("I have no outfit saved for that yet. Open Skyrobe on your phone or computer once, then ask me again.")
     when = "today" if day == today.isoformat() else "tomorrow" if day == (today + timedelta(1)).isoformat() \
         else "on " + datetime.fromisoformat(day).strftime("%A")
     if name == "WhyIntent":
         return say(look["why"], True)
     old = (today - datetime.fromisoformat(plan["saved"][:10]).date()).days
     note = f" This uses the forecast from {old} days ago." if old > 1 else ""
-    return say(f"For {when}, {look['wear']}{note} Would you like to know why?", False, {"day": day})
+    names = {"everyday": "a casual plan", "work": "work", "evening": "an evening out", "special": "a special occasion", "active": "something active"}
+    lead = f"For {names[kind]} {when}" if kind else f"For {when}"
+    return say(f"{lead}, {look['wear']}{note} Would you like to know why?", False, {"day": day, **({"plan": kind} if kind else {})})

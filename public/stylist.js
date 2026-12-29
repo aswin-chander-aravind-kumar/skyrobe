@@ -89,7 +89,8 @@ export function plan(items, w, o = {}) {
   const own = i => { // freshness, favourites, a little daily variety, and repeat rules on trips
     const n = use[i.id] || 0, r = roleOf(i), d = recent[i.id];
     let s = hash(seed + i.id) * .9 + (i.fav ? .5 : 0) + (i.special ? 2 : 0);
-    if (o.trip) s += r === 'base' ? -4 * n : r === 'mid' ? (n >= 2 ? -3 : n ? .1 : 0) : r === 'bottom' ? (n >= 3 ? -3 : n === 1 ? .3 : n ? -.6 : 0) : r === 'outer' ? (n ? 1.1 : -.4) : r === 'shoes' ? (n ? .8 : Object.keys(use).filter(k => items.find(x => x.id === k)?.category === 'shoes').length >= 2 ? -2.5 : 0) : (n ? .5 : 0);
+    if (o.trip && o.bag === 'checked') s -= n * ({ base: 4, mid: 2.2, bottom: 1.8, shoes: .8, outer: .7 }[r] ?? .3); // space for a fresh outfit every day
+    else if (o.trip) s += r === 'base' ? -4 * n : r === 'mid' ? (n >= 2 ? -3 : n ? .1 : 0) : r === 'bottom' ? (n >= 3 ? -3 : n === 1 ? .3 : n ? -.6 : 0) : r === 'outer' ? (n ? 1.1 : -.4) : r === 'shoes' ? (n ? .8 : Object.keys(use).filter(k => items.find(x => x.id === k)?.category === 'shoes').length >= 2 ? -2.5 : 0) : (n ? .5 : 0);
     else if (d != null) s -= { outer: .3, mid: d <= 1 ? 2.4 : 1.2, shoes: .5, bottom: d <= 1 ? 1.9 : .8 }[r] ?? (d <= 1 ? 3 : d <= 4 ? 1.6 : .5);
     return s;
   };
@@ -101,6 +102,8 @@ export function plan(items, w, o = {}) {
   const last = new Set(past.slice(-3).flat()), isTop = i => ['mid', 'base'].includes(roleOf(i)); // tops are what make an outfit feel repeated, so they rotate hardest
   const tired = i => Math.min(isTop(i) ? 5 : 2.5, ((count[i.id] || 0) - least[roleOf(i)]) * (isTop(i) ? 1 : .6)) + (last.has(i.id) ? (isTop(i) ? 2.5 : .5) : 0), rest = v => sum(v, tired);
   const done = new Set(past.map(ids => core(ids.map(i => items.find(x => x.id === i)).filter(x => x && CORE.includes(roleOf(x))))));
+  // On a trip: how many pieces this outfit would add to the bag, and the outfits other days already wear.
+  const fits = v => (o.room ?? Infinity) === Infinity || v.filter(x => !use[x.id]).length <= o.room, taken = (o.skip || []).map(ids => core(ids.map(i => items.find(x => x.id === i)).filter(x => x && CORE.includes(roleOf(x)))));
   let ups = [];
   const inner = [...base.map(b => [b]), ...mid.map(m => [m]), ...base.flatMap(b => mid.map(m => [m, b]))];
   // Everyday and work start from a T-shirt rather than a shirt; evenings and occasions wear a shirt when it is cold.
@@ -108,7 +111,7 @@ export function plan(items, w, o = {}) {
   const layers = a => { const b = a.find(x => roleOf(x) === 'base'), c = b?.category; if (b && b === o.must) return 0;
     if (casual && tees) { if (c === 'shirt' || (a.length > 1 && ['halfshirt', 'polo'].includes(c))) return null; if (!b) return -1.5; }
     return dressy && w.feelsHi < 15 ? (c === 'shirt' ? 1.5 : c === 'tshirt' ? -2 : 0) : 0; };
-  for (const u of inner) for (const j of outer) { const a = j ? [j, ...u] : u, rule = layers(a); if (rule === null) continue; if (o.must && ['base', 'mid', 'outer'].includes(roleOf(o.must)) && !a.includes(o.must)) continue; ups.push([rule + upperScore(a, w, f, casual) + sum(a, O) / Math.sqrt(a.length), a]); }
+  for (const u of inner) for (const j of outer) { const a = j ? [j, ...u] : u, rule = layers(a); if (rule === null || !fits(a)) continue; if (o.must && ['base', 'mid', 'outer'].includes(roleOf(o.must)) && !a.includes(o.must)) continue; ups.push([rule + upperScore(a, w, f, casual) + sum(a, O) / Math.sqrt(a.length), a]); }
   ups = ups.map(([s, a]) => [s, a, s - rest(a)]).sort((a, b) => b[2] - a[2]).slice(0, 200);
   const wet = wetDay(w), full = [];
   for (const [us, u] of ups) for (const b of bottoms) {
@@ -122,6 +125,8 @@ export function plan(items, w, o = {}) {
       full.push([bs + O(s) + (wet ? (s.waterproof ? 1.3 : -.7) : 0) - Math.abs(s.warmth - (w.feelsLo < 8 ? 4 : w.feelsLo < 18 ? 3 : 1)) * .3 - (w.feelsHi > 24 && s.kind === 'boot' ? 2.5 : 0) - Math.abs(s.formality - f) ** 1.5 * .6 + (isShort && s.kind === 'boot' ? -3 : 0) + (f > 1.5 ? classic(b) + classic(s) : 0) + harmony(v) * 3.4 - (Math.max(...v.map(x => +x.formality)) - Math.min(...v.map(x => +x.formality)) > 2 ? 1.2 : 0), v]);
     }
   }
+  if (o.room != null) for (let k = full.length; k--;) if (!fits(full[k][1])) full.splice(k, 1);
+  for (const skip of [new Set(taken), new Set(taken.slice(-1))]) { const other = full.filter(([, v]) => !skip.has(core(v))); if (taken.length && other.length) { full.splice(0, full.length, ...other); break; } }
   let top = -1e9; for (const [s] of full) if (s > top) top = s;
   const unseen = room => full.filter(([s, v]) => s > top - room && !done.has(core(v))).map(([s, v]) => [s - rest(v), v]), enough = o.count || 3;
   let good = past.length ? unseen(5) : full; if (past.length && good.length < enough) good = unseen(8); // look a little further before starting over
@@ -131,6 +136,7 @@ export function plan(items, w, o = {}) {
   for (const strict of [true, false]) for (const [, v] of good) { if (picks.length >= (o.count || 3)) break;
     const tops = v.filter(x => ['base', 'mid', 'outer'].includes(roleOf(x))), t0 = tops.at(-1);
     if (picks.every(p => { const s = roles(p), same = v.filter(x => s.has(x.id)).length; return strict ? !(s.has(t0.id)) && same <= Math.max(1, v.length - 3) : same < v.length - (pairs.length ? 1 : 0); })) picks.push(v); }
+  if (o.bare) return { looks: picks, missing: [] };
   return { looks: picks.map(v => { const all = finish(v, ok, w, f, i => O(i) - tired(i) * .5, o.must); return { ids: all.map(i => i.id), ...explain(all, w, o.occasion) }; }), missing: [] };
 }
 function finish(v, ok, w, f, O, must) {
@@ -186,12 +192,41 @@ export function explain(all, w, occasion) {
   const lead = [...up].filter(x => !paper(x)).sort((a, b) => tone(b).s - tone(a).s)[0] || top, a = nameOf(lead.color), b = nameOf(bot.color) === a && shoes ? nameOf(shoes.color) : nameOf(bot.color);
   return { title: a === b ? `All ${a}` : `${cap(a)} and ${b}`, weather: W.join(' '), colour: C.join(' '), book: book?.follows ? book.n : null };
 }
-export function occasionFrom(t) { return /gym|run|hike|sport|training|walk the dog|cycling/i.test(t) ? 'active' : /wedding|party|gala|anniversary|ceremony|birthday|graduation|special|black tie|formal/i.test(t) ? 'special' : /dinner|date|theatre|drinks|evening|club/i.test(t) ? 'evening' : /work|office|meeting|client|interview|business|conference|presentation/i.test(t) ? 'work' : /casual|coffee|relax|errand|weekend|travel|shopping/i.test(t) ? 'everyday' : null; }
+export function occasionFrom(t) { return /(lunch|brunch|breakfast|coffee) with/i.test(t) ? 'everyday' : /gym|\brun\b|\brunning(?! errands)|\bhik|sport|training|walk the dog|cycling/i.test(t) ? 'active' : /wedding|party|gala|anniversary|ceremony|birthday|graduation|special|black tie|formal/i.test(t) ? 'special' : /dinner|date|theatre|drinks|evening|club|friends|going out|night out|\bbar\b|restaurant|concert/i.test(t) ? 'evening' : /work|office|\bmeeting(?! (my |some |with )?friend)|client|interview|business|conference|presentation/i.test(t) ? 'work' : /casual|coffee|relax|errand|weekend|travel|shopping/i.test(t) ? 'everyday' : null; }
 
-export function planTrip(items, days, occs, seeds = []) {
-  const used = {}, out = [];
-  days.forEach((w, n) => { const r = plan(items, w, { occasion: occs[n], used, trip: true, count: 1, seed: 'trip' + (seeds[n] || 0) + (seeds[n] ? n : '') }); if (!r.looks.length) return out.push(null); r.looks[0].ids.forEach(i => used[i] = (used[i] || 0) + 1); out.push(r.looks[0]); });
-  return out;
+// Luggage: name, and the most pieces it holds. A checked bag has no limit.
+export const BAGS = { personal: ['Personal bag', 10], carry: ['Carry-on', 20], checked: ['Checked bag', Infinity] };
+const EXTRAS = ['glasses', 'watch', 'belt', 'hat', 'perfume'];
+const isExtra = i => EXTRAS.includes(roleOf(i));
+const dress = (v, ok, w, occasion) => { const all = finish(v, ok.filter(i => !i.laundry && (!i.special || occasion === 'special')), w, OCC[occasion]?.[1] ?? 3.2, i => (i.special ? 2 : 0)); return { ids: all.map(i => i.id), ...explain(all, w, occasion) }; };
+export function planTrip(items, days, occs, bag) {
+  const cap = BAGS[bag]?.[1] ?? Infinity, kinds = new Set(items.filter(i => isExtra(i) && !i.laundry).map(roleOf)).size;
+  const main = cap - (cap === Infinity ? 0 : Math.min(kinds, cap <= 10 ? 3 : 5)), used = {}, cores = [];
+  // Clothes first. New pieces are spread over the days, so a small bag still changes from one day to the next.
+  days.forEach((w, n) => {
+    const left = main - Object.keys(used).length, room = !n ? left : Math.min(left, Math.ceil(left / (days.length - n)) + (occs[n] !== occs[n - 1] ? 2 : 0));
+    const v = plan(items, w, { occasion: occs[n], used, trip: true, bag, count: 1, seed: 'trip0', room, skip: cores.filter(Boolean).map(c => c.map(i => i.id)), bare: true }).looks[0] || null;
+    v?.forEach(i => used[i.id] = (used[i.id] || 0) + 1); cores.push(v);
+  });
+  // Then the finishing pieces: one of each kind while there is space, second choices after that.
+  let extras = items.filter(isExtra);
+  if (cap !== Infinity) {
+    const want = {}; cores.forEach((v, n) => v && dress(v, extras, days[n], occs[n]).ids.forEach(k => want[k] = (want[k] || 0) + 1));
+    const liked = extras.filter(i => want[i.id]).sort((a, b) => want[b.id] - want[a.id]), plain = extras.filter(i => i.category === 'glasses' && i.kind !== 'sun' && !i.laundry).sort((a, b) => (want[b.id] || 0) - (want[a.id] || 0))[0];
+    const first = EXTRAS.map(r => r === 'glasses' && plain || liked.find(i => roleOf(i) === r)).filter(Boolean);
+    extras = [...first, ...liked.filter(i => !first.includes(i))].slice(0, Math.max(0, cap - Object.keys(used).length));
+  }
+  return cores.map((v, n) => v && dress(v, extras, days[n], occs[n]));
+}
+// Another outfit for one day of a trip: new to that day, unlike the other days, and still within the bag.
+export function replanDay(items, t, n, shown) {
+  const cap = BAGS[t.bag]?.[1] ?? Infinity, R = k => items.find(i => i.id === k), used = {}, rest = t.looks.filter((l, k) => l && k !== n);
+  for (const l of rest) for (const k of l.ids) if (R(k)) used[k] = (used[k] || 0) + 1;
+  const own = (t.looks[n]?.ids || []).map(R).filter(i => i && isExtra(i)), held = new Set([...Object.keys(used), ...own.map(i => i.id)]), o = { occasion: t.occs[n], used, trip: true, bag: t.bag, count: 1, seed: 'd' + n + (t.seeds[n] || 0), skip: rest.map(l => l.ids), shown, bare: true };
+  let r = plan(items, t.days[n], { ...o, room: cap - held.size }), v = r.looks[0]; if (!v) return { look: null };
+  const full = dress(v, items.filter(isExtra), t.days[n], t.occs[n]);
+  const fits = new Set([...Object.keys(used), ...full.ids]).size <= cap;
+  return { look: fits ? full : dress(v, [...held].map(R).filter(isExtra), t.days[n], t.occs[n]), again: r.again };
 }
 
 // ---- changing one piece ----

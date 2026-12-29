@@ -96,6 +96,7 @@ button.piece:hover{background:var(--tile2)}
 .opts button{display:block;width:100%;text-align:left;padding:11px 14px}.opts button:hover,.opts button:focus{background:var(--tile)}.opts span{color:var(--soft);font-size:14px;display:block}
 .trips{display:grid;gap:2px;margin-bottom:8px}.trips button{display:flex;justify-content:space-between;align-items:baseline;gap:16px;width:100%;text-align:left;padding:15px 0;border-bottom:1px solid var(--line)}.trips b{font:400 24px/1.200 var(--show)}
 .days{display:grid;gap:18px;grid-template-columns:repeat(auto-fill,minmax(290px,1fr))}
+#bags{flex-wrap:wrap;overflow:visible}.bagrow{margin:0 0 22px;display:grid;gap:8px}
 .dayc{background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:16px;display:flex;flex-direction:column}
 .dayc header{display:flex;justify-content:space-between;gap:10px;margin-bottom:4px}.dayc .t{text-align:right;font-weight:600}
 .dayc .board{margin:10px 0 12px}.dayc p{font-size:15px;margin-bottom:10px}.dayc footer{display:flex;gap:10px;margin-top:auto}.dayc select{flex:1}

@@ -25,7 +25,7 @@ Optional variables: `ANTHROPIC_API_KEY` lets Claude do the styling, `WARDROBE_NA
 4. Copy the skill ID (`amzn1.ask.skill...`) into a Vercel variable `ALEXA_SKILL_ID` and redeploy.
 5. Under Test, switch testing to Development.
 
-Then say "Alexa, ask sky robe what to wear", or "...what to wear tomorrow". Open the app at least once a week: each visit saves the coming seven days for Alexa.
+Then say "Alexa, ask sky robe what to wear", "...what to wear tomorrow", or "Alexa, tell sky robe I'm going out with friends, suggest an outfit". After an update to `alexa/en-US.json`, repeat step 2. Open the app at least once a week: each visit saves the coming seven days for Alexa.
 
 ## How outfits are chosen
 

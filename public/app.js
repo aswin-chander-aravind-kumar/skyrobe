@@ -3,7 +3,7 @@ import { nameOf } from './color.js';
 import { setSky, runSky } from './sky.js';
 import { SEASONS, seasonFor, setSeason, runSeason } from './season.js';
 import * as wx from './weather.js';
-import { PLATES, CATS, OCC, roleOf, sortLook, plan, planTrip, explain, occasionFrom, fmt, say, called, fit, compare } from './stylist.js';
+import { PLATES, CATS, OCC, roleOf, sortLook, plan, planTrip, explain, occasionFrom, fmt, say, called, fit, compare, BAGS, replanDay } from './stylist.js';
 import * as photo from './cutout.js';
 import { zip } from './zip.js';
 
@@ -69,7 +69,15 @@ function voiceSoon() { clearTimeout(voiceT); if (S.hosted && S.w && !S.sky && S.
 async function saveVoice() {
   const first = S.w.date, look = S.looks[S.pick], key = [first, S.occ, S.place.lat, S.place.lon, fmt.unit, look.ids, S.items.map(i => i.id + i.name + i.color + !!i.laundry)].join(); if (key === voiceWas) return;
   const after = await wx.forTrip(S.place, wx.addDays(first, 1), wx.addDays(first, 6)), days = [], used = recent(), all = [[S.w, look], ...after.map(w => [w, null])];
-  all.forEach(([w, l], n) => { l ||= plan(S.items, w, { occasion: S.occ === 'special' ? 'everyday' : S.occ, seed: w.date + '0', recent: used, count: 1 }).looks[0]; if (!l) return; days.push({ date: w.date, ...spoken(l, w, S.place.name) }); for (const k in used) used[k]++; l.ids.forEach(i => used[i] = 1); });
+  // One outfit per kind of plan too, so Alexa can answer "I'm going out with friends" for any of these days.
+  for (const [w, l0] of all) {
+    const usual = l0 ? S.occ : S.occ === 'special' ? 'everyday' : S.occ, plans = {}; let l = l0;
+    for (const o of Object.keys(OCC)) {
+      const x = o === usual && l0 || plan(S.items, w, { occasion: o, seed: w.date + '0', recent: used, count: 1 }).looks[0]; if (!x) continue;
+      if (o === usual) l = x; plans[o] = spoken(x, w, S.place.name); await new Promise(r => setTimeout(r));
+    }
+    if (!l) continue; days.push({ date: w.date, ...spoken(l, w, S.place.name), plans }); for (const k in used) used[k]++; l.ids.forEach(i => used[i] = 1);
+  }
   await api('plans/week', 'PUT', { saved: today(), zone: Intl.DateTimeFormat().resolvedOptions().timeZone, days }); voiceWas = key;
 }
 function spoken(l, w, place) {
@@ -239,27 +247,32 @@ function form(i, isNew) {
 // ---------- trips ----------
 let dest = null;
 const PURP = { everyday: 'Sightseeing', work: 'Business', evening: 'Smart evenings', special: 'Special occasion', active: 'Outdoors' };
+const press = (box, b) => box.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x === b));
+const bagText = k => BAGS[k][1] === Infinity ? 'no limit' : `up to ${BAGS[k][1]} pieces`;
+const bagChips = on => `<div class="chips" role="group" aria-label="Luggage" id="bags">${Object.keys(BAGS).map(k => `<button type="button" class="chip" data-bag="${k}" aria-pressed="${k === on}">${BAGS[k][0]}, ${bagText(k)}</button>`).join('')}</div>`;
+const packed = looks => new Set(looks.flatMap(l => l?.ids || []).filter(I)).size;
 function drawTrips() {
   const t = S.trips.find(x => x.id === S.trip); if (t) return drawTrip(t);
   const a = wx.addDays(today(), 3), b = wx.addDays(today(), 6);
   main.innerHTML = `<h1>Where to next?</h1><p class="soft" style="margin-top:8px;max-width:56ch">Pick a place and dates. You get an outfit for each day, matched to the weather there, and one packing list.</p>
   <form class="newtrip" id="tripf"><label class="pick">Destination<input id="dest" autocomplete="off" required placeholder="Kyoto" value="${dest ? esc(dest.name) : ''}"><div class="opts" id="desto"></div></label><label class="half">From<input id="from" type="date" required min="${today()}" value="${a}"></label><label class="half">Until<input id="to" type="date" required min="${today()}" value="${b}"></label>
-  <div><h3 style="margin-bottom:8px">Mostly for</h3><div class="chips" role="group" id="purp">${Object.entries(PURP).map(([k, n], i) => `<button type="button" class="chip" data-p="${k}" aria-pressed="${!i}">${n}</button>`).join('')}</div></div>${S.ai ? '<label>Anything else<input id="tnote" maxlength="300" placeholder="One formal dinner on the last night, carry-on only"></label>' : ''}<div><button class="btn">Plan my outfits</button> <span class="err" id="terr"></span></div></form>
+  <div><h3 style="margin-bottom:8px">Mostly for</h3><div class="chips" role="group" id="purp">${Object.entries(PURP).map(([k, n], i) => `<button type="button" class="chip" data-p="${k}" aria-pressed="${!i}">${n}</button>`).join('')}</div></div><div><h3 style="margin-bottom:8px">Luggage</h3>${bagChips(mem.get('bag') || 'carry')}</div>${S.ai ? '<label>Anything else<input id="tnote" maxlength="300" placeholder="One formal dinner on the last night, mostly walking"></label>' : ''}<div><button class="btn">Plan my outfits</button> <span class="err" id="terr"></span></div></form>
   ${S.trips.length ? `<h2 style="margin-bottom:8px">Your trips</h2><div class="trips">${[...S.trips].sort((x, y) => x.from < y.from ? -1 : 1).map(x => `<button data-trip="${x.id}"><b>${esc(x.place.name)}</b><span class="soft">${nice(x.from)} to ${nice(x.to)}</span></button>`).join('')}</div>` : ''}`;
   cityPicker($('#dest'), $('#desto'), p => { dest = p; $('#dest').value = p.name; }); $('#dest').addEventListener('input', () => dest = null);
   $('#from').onchange = e => { if ($('#to').value < e.target.value) $('#to').value = wx.addDays(e.target.value, 3); $('#to').min = e.target.value; };
   $('#purp').onclick = e => { const b = e.target.closest('.chip'); if (b) $('#purp').querySelectorAll('.chip').forEach(c => c.setAttribute('aria-pressed', c === b)); };
+  $('#bags').onclick = e => { const b = e.target.closest('.chip'); if (b) press($('#bags'), b); };
   $('#tripf').onsubmit = async e => {
     e.preventDefault(); const er = $('#terr'), btn = e.target.querySelector('.btn'), from = $('#from').value, to = $('#to').value; er.textContent = '';
-    const occ = $('#purp [aria-pressed=true]').dataset.p, note = $('#tnote')?.value || '';
+    const occ = $('#purp [aria-pressed=true]').dataset.p, bag = $('#bags [aria-pressed=true]').dataset.bag, note = $('#tnote')?.value || '';
     if (to < from) return er.textContent = 'The end date is before the start.'; if (to > wx.addDays(from, 20)) return er.textContent = 'Plan up to 21 days at a time.';
     btn.disabled = true; btn.textContent = 'Checking the weather there';
     try {
       if (!dest) { dest = (await wx.search($('#dest').value.trim()))[0]; if (!dest) throw Error('No place with that name.'); }
       const days = await wx.forTrip(dest, from, to); if (!days.length) throw Error('No weather data for those dates.');
-      const t = { id: id(), place: dest, from, to, days, occs: days.map(() => occ), seeds: days.map(() => 0), packed: [], by: 'mac' }; t.looks = planTrip(S.items, days, t.occs);
+      const t = { id: id(), place: dest, from, to, days, occs: days.map(() => occ), seeds: days.map(() => 0), packed: [], shown: {}, bag, by: 'mac' }; mem.set('bag', bag); t.looks = planTrip(S.items, days, t.occs, bag);
       if (t.looks.every(l => !l)) throw Error('Add a top and a pair of pants or shorts to your wardrobe first.');
-      if (S.ai) { btn.textContent = 'Claude is packing'; try { const r = await api('ai/trip', 'POST', { place: dest.name, days: days.map((d, i) => ({ ...brief(d), occasion: PURP[t.occs[i]] })), note }); r.days.forEach(d => { const n = days.findIndex(x => x.date === d.date); if (n >= 0) t.looks[n] = fromAI(d); }); if (r.days.length) t.by = 'claude'; } catch (x) { toast(x.message + ' Planned on this Mac instead.'); } }
+      if (S.ai) { btn.textContent = 'Claude is packing'; try { const r = await api('ai/trip', 'POST', { place: dest.name, days: days.map((d, i) => ({ ...brief(d), occasion: PURP[t.occs[i]] })), note, bag: BAGS[bag][0], limit: BAGS[bag][1] === Infinity ? null : BAGS[bag][1] }), looks = [...t.looks]; r.days.forEach(d => { const n = days.findIndex(x => x.date === d.date); if (n >= 0) looks[n] = fromAI(d); }); if (packed(looks) > BAGS[bag][1]) throw Error('Claude packed more than fits.'); t.looks = looks; if (r.days.length) t.by = 'claude'; } catch (x) { toast(x.message + ' Planned on this Mac instead.'); } }
       await saveTrip(t); S.trip = t.id; dest = null; drawTrips(); scrollTo(0, 0);
     } catch (x) { console.error(x); er.textContent = x.message; btn.disabled = false; btn.textContent = 'Plan my outfits'; }
   };
@@ -271,12 +284,20 @@ function drawTrip(t) {
   const ess = [['Underwear', n + 1], ['Socks', n + 1], ...(wet ? [['Umbrella', 1]] : []), ...(his >= 26 ? [['Sunscreen', 1]] : [])];
   const li = (k, name, c) => `<li><label><input type="checkbox" data-pack="${esc(k)}" ${t.packed.includes(k) ? 'checked' : ''}>${esc(name)}<small>${c}</small></label></li>`;
   main.innerHTML = `<button class="link" data-back>All trips</button><h1>${esc(t.place.name)}, ${n} ${n === 1 ? 'day' : 'days'}</h1><p class="soft" style="margin:10px 0 24px;max-width:64ch">${nice(t.from)} to ${nice(t.to)}. Between ${fmt.t(los)} and ${fmt.t(his)}, with ${wet ? wet + (wet === 1 ? ' wet day' : ' wet days') : 'mostly dry weather'}. ${typ ? `${typ === n ? 'These dates are' : typ + ' of these days are'} too far ahead for a forecast, so ${typ === n ? 'this is' : 'they use'} the average of the same dates in the last three years.` : 'Based on the live forecast when you planned it.'} ${t.by === 'claude' ? 'Styled by Claude.' : ''}</p>
+  <div class="bagrow"><h3>Luggage</h3>${bagChips(t.bag)}<p class="soft small">${t.bag ? 'Choosing another size plans every day again.' : 'Choose a size to plan this trip within its limit.'}</p></div>
   <div class="days">${t.days.map((d, i) => { const l = t.looks[i]; return `<article class="dayc"><header><div><h3>${nice(d.date, { weekday: 'long' })}</h3><span class="soft small">${nice(d.date, { day: 'numeric', month: 'long' })}</span></div><div class="t">${fmt.t(d.hi)} / ${fmt.t(d.lo)}<div class="soft small" style="font-weight:400">${d.source === 'typical' ? 'Typically ' + d.rain + '% rain' : esc(d.words) + ', ' + d.rain + '% rain'}</div></div></header>${l ? board(l.ids) + `<h3>${esc(l.title)}</h3><p>${esc(l.weather)}</p>` : '<p>Not enough clean clothes for this day.</p>'}<footer><select data-docc="${i}" aria-label="Plan for ${nice(d.date)}">${Object.entries(PURP).map(([k, v]) => `<option value="${k}" ${k === t.occs[i] ? 'selected' : ''}>${v}</option>`).join('')}</select><button class="btn alt" data-dsh="${i}">Shuffle</button></footer></article>`; }).join('')}</div>
-  <section class="pack"><h2>Pack ${pieces.length} pieces</h2><p>They make ${t.looks.filter(Boolean).length} outfits. Wear the bulkiest pieces on the journey.</p><ul>${pieces.map(i => li(i.id, i.name, use[i.id] + (use[i.id] === 1 ? ' day' : ' days'))).join('')}${ess.map(([a, c]) => li('x-' + a, a, 'Bring ' + c)).join('')}</ul></section>
+  <section class="pack"><h2>Pack ${pieces.length} pieces</h2><p>${!t.bag ? '' : BAGS[t.bag][1] === Infinity ? 'Your checked bag has no limit. ' : pieces.length > BAGS[t.bag][1] ? `That is over the ${BAGS[t.bag][1]} a ${BAGS[t.bag][0].toLowerCase()} holds. ` : `A ${BAGS[t.bag][0].toLowerCase()} holds up to ${BAGS[t.bag][1]}, not counting underwear, socks and other basics. `}They make ${t.looks.filter(Boolean).length} outfits. Wear the bulkiest pieces on the journey.</p><ul>${pieces.map(i => li(i.id, i.name, use[i.id] + (use[i.id] === 1 ? ' day' : ' days'))).join('')}${ess.map(([a, c]) => li('x-' + a, a, 'Bring ' + c)).join('')}</ul></section>
   <button class="btn bad" data-deltrip>Delete this trip</button>`;
-  const redo = safe(async i => { const o = {}; t.looks.forEach((l, k) => k !== i && l?.ids.forEach(x => o[x] = (o[x] || 0) + 1)); const old = t.looks[i]; const top = old && t.seeds[i] ? old.ids.filter(x => ['base', 'mid'].includes(roleOf(I(x) || {}))) : []; const r = plan(S.items, t.days[i], { occasion: t.occs[i], used: o, trip: true, count: 1, seed: 'd' + i + t.seeds[i], avoid: top }); t.looks[i] = r.looks[0] || plan(S.items, t.days[i], { occasion: t.occs[i], used: o, trip: true, count: 1, seed: 'd' + i + t.seeds[i] }).looks[0] || null; await saveTrip(t); const y = scrollY; drawTrip(t); scrollTo(0, y); });
-  main.querySelectorAll('[data-docc]').forEach(s => s.onchange = () => { t.occs[+s.dataset.docc] = s.value; redo(+s.dataset.docc); });
+  const again = () => { const y = scrollY; drawTrip(t); scrollTo(0, y); };
+  // Each day remembers what it has shown, so Shuffle there moves on too.
+  const redo = safe(async (i, fresh) => {
+    t.shown ||= {}; const list = fresh ? [] : [...(t.shown[i] || []), ...(t.looks[i] ? [t.looks[i].ids] : [])], was = t.looks[i]?.ids.join(), r = replanDay(S.items, t, i, list);
+    if (!fresh && r.look?.ids.join() === was) toast(BAGS[t.bag]?.[1] < Infinity ? 'No other outfit fits this bag for that day.' : 'No other outfit suits that day.');
+    t.shown[i] = r.again ? [] : list.slice(-60); t.looks[i] = r.look; await saveTrip(t); again();
+  });
+  main.querySelectorAll('[data-docc]').forEach(s => s.onchange = () => { t.occs[+s.dataset.docc] = s.value; redo(+s.dataset.docc, true); });
   main.querySelectorAll('[data-dsh]').forEach(b => b.onclick = () => { const i = +b.dataset.dsh; t.seeds[i]++; redo(i); });
+  $('#bags').onclick = safe(async e => { const b = e.target.closest('.chip'); if (!b || b.dataset.bag === t.bag) return; t.bag = b.dataset.bag; mem.set('bag', t.bag); t.looks = planTrip(S.items, t.days, t.occs, t.bag); t.shown = {}; t.by = 'mac'; const ids = new Set(t.looks.flatMap(l => l?.ids || [])); t.packed = t.packed.filter(k => k.startsWith('x-') || ids.has(k)); await saveTrip(t); again(); toast(`Planned again for a ${BAGS[t.bag][0].toLowerCase()}`); });
   main.querySelectorAll('[data-pack]').forEach(c => c.onchange = safe(async () => { t.packed = t.packed.filter(k => k !== c.dataset.pack).concat(c.checked ? c.dataset.pack : []); await saveTrip(t); }));
 }
 

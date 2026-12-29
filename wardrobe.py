@@ -320,15 +320,23 @@ def ai_swap(body):
 
 def ai_trip(body):
     items, listing = closet(STORE.load())
-    out = ask_claude(TripPlan, "Plan one outfit for every day of this trip. Pack light: rewear jackets, "
-                     "shoes and bottoms, use at most three pairs of shoes, and avoid repeating a top. "
+    limit = body.get("limit")
+    limit = limit if isinstance(limit, int) and 1 <= limit <= 100 else None
+    pack = (f"The luggage holds at most {limit} different wardrobe pieces in total across all days, counting accessories and "
+            "perfume. Never go over it. Choose a small set that mixes well, and vary the combination from day to day. "
+            if limit else "There is plenty of space, so give each day a clearly different outfit, with fresh tops and bottoms. ")
+    out = ask_claude(TripPlan, "Plan one outfit for every day of this trip. " + pack +
+                     "Do not wear the same whole outfit twice. "
                      "Return one entry per date given.\n\n" + json.dumps({
                          "destination": body.get("place"), "days": body.get("days"),
                          "note": str(body.get("note") or "")[:600], "combinations": combinations(), "wardrobe": listing},
                          ensure_ascii=False), STYLIST)
     plain = {k: v for k, v in items.items() if not v["special"]}
     kind = {d.get("date"): d.get("occasion") for d in body.get("days") or [] if isinstance(d, dict)}
-    return {"days": [x for x in (wearable(d, items if kind.get(d.date) == "Special occasion" else plain) for d in out.days) if x]}
+    days = [x for x in (wearable(d, items if kind.get(d.date) == "Special occasion" else plain) for d in out.days) if x]
+    if limit and len({i for d in days for i in d["item_ids"]}) > limit:
+        raise Problem(502, "Claude packed more than fits.")
+    return {"days": days}
 
 
 def ai_tag(body):

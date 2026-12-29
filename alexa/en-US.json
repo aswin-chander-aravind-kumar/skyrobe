@@ -5,20 +5,600 @@
       "intents": [
         {
           "name": "OutfitIntent",
-          "slots": [{ "name": "day", "type": "AMAZON.DATE" }],
-          "samples": ["what to wear", "what to wear {day}", "what should I wear", "what should I wear {day}", "what do I wear {day}", "what I need to wear", "what I need to wear {day}", "for my outfit", "for the outfit", "for {day} outfit", "what is my outfit", "what is my outfit for {day}", "for my outfit for {day}", "how should I dress {day}", "{day}", "what about {day}"]
+          "slots": [
+            {
+              "name": "day",
+              "type": "AMAZON.DATE"
+            }
+          ],
+          "samples": [
+            "what to wear",
+            "what to wear {day}",
+            "what should I wear",
+            "what should I wear {day}",
+            "what do I wear {day}",
+            "what I need to wear",
+            "what I need to wear {day}",
+            "for my outfit",
+            "for the outfit",
+            "for {day} outfit",
+            "what is my outfit",
+            "what is my outfit for {day}",
+            "for my outfit for {day}",
+            "how should I dress {day}",
+            "{day}",
+            "what about {day}",
+            "suggest an outfit",
+            "suggest an outfit for {day}",
+            "to suggest an outfit",
+            "pick an outfit",
+            "pick an outfit for {day}"
+          ]
+        },
+        {
+          "name": "PlanIntent",
+          "slots": [
+            {
+              "name": "plan",
+              "type": "PLAN"
+            },
+            {
+              "name": "day",
+              "type": "AMAZON.DATE"
+            }
+          ],
+          "samples": [
+            "I am {plan}",
+            "I am {plan} {day}",
+            "I am {plan} suggest an outfit",
+            "I am {plan} {day} suggest an outfit",
+            "I am {plan} what should I wear",
+            "I am {plan} {day} what should I wear",
+            "as I am {plan} suggest an outfit",
+            "suggest an outfit I am {plan}",
+            "suggest an outfit as I am {plan}",
+            "suggest an outfit because I am {plan}",
+            "I'm {plan}",
+            "I'm {plan} {day}",
+            "I'm {plan} suggest an outfit",
+            "I'm {plan} {day} suggest an outfit",
+            "I'm {plan} what should I wear",
+            "I'm {plan} {day} what should I wear",
+            "as I'm {plan} suggest an outfit",
+            "suggest an outfit I'm {plan}",
+            "suggest an outfit as I'm {plan}",
+            "suggest an outfit because I'm {plan}",
+            "I have {plan}",
+            "I have {plan} {day}",
+            "I have {plan} suggest an outfit",
+            "I have {plan} what should I wear",
+            "suggest an outfit for {plan}",
+            "suggest an outfit for {plan} {day}",
+            "pick an outfit for {plan}",
+            "pick an outfit for {plan} {day}",
+            "what should I wear for {plan}",
+            "what should I wear for {plan} {day}",
+            "what should I wear to {plan}",
+            "what should I wear to {plan} {day}",
+            "what to wear for {plan}",
+            "what to wear for {plan} {day}",
+            "what to wear to {plan}",
+            "what to wear to {plan} {day}",
+            "for an outfit for {plan}",
+            "for an outfit for {plan} {day}",
+            "what should I wear when {plan}",
+            "{plan}",
+            "for {plan}"
+          ]
         },
         {
           "name": "WhyIntent",
-          "slots": [{ "name": "day", "type": "AMAZON.DATE" }],
-          "samples": ["why", "yes", "yes please", "tell me why", "why that outfit", "why these colours", "why these colors", "explain the outfit"]
+          "slots": [
+            {
+              "name": "day",
+              "type": "AMAZON.DATE"
+            }
+          ],
+          "samples": [
+            "why",
+            "yes",
+            "yes please",
+            "tell me why",
+            "why that outfit",
+            "why these colours",
+            "why these colors",
+            "explain the outfit"
+          ]
         },
-        { "name": "AMAZON.HelpIntent", "samples": [] },
-        { "name": "AMAZON.StopIntent", "samples": ["no", "no thanks"] },
-        { "name": "AMAZON.CancelIntent", "samples": [] },
-        { "name": "AMAZON.FallbackIntent", "samples": [] }
+        {
+          "name": "AMAZON.HelpIntent",
+          "samples": []
+        },
+        {
+          "name": "AMAZON.StopIntent",
+          "samples": [
+            "no",
+            "no thanks"
+          ]
+        },
+        {
+          "name": "AMAZON.CancelIntent",
+          "samples": []
+        },
+        {
+          "name": "AMAZON.FallbackIntent",
+          "samples": []
+        }
       ],
-      "types": []
+      "types": [
+        {
+          "name": "PLAN",
+          "values": [
+            {
+              "id": "evening-0",
+              "name": {
+                "value": "going out with friends"
+              }
+            },
+            {
+              "id": "evening-1",
+              "name": {
+                "value": "going out with my friends"
+              }
+            },
+            {
+              "id": "evening-2",
+              "name": {
+                "value": "out with friends"
+              }
+            },
+            {
+              "id": "evening-3",
+              "name": {
+                "value": "out with my friends"
+              }
+            },
+            {
+              "id": "evening-4",
+              "name": {
+                "value": "meeting friends"
+              }
+            },
+            {
+              "id": "evening-5",
+              "name": {
+                "value": "meeting my friends"
+              }
+            },
+            {
+              "id": "evening-6",
+              "name": {
+                "value": "seeing friends"
+              }
+            },
+            {
+              "id": "evening-7",
+              "name": {
+                "value": "friends"
+              }
+            },
+            {
+              "id": "evening-8",
+              "name": {
+                "value": "going out"
+              }
+            },
+            {
+              "id": "evening-9",
+              "name": {
+                "value": "going out tonight"
+              }
+            },
+            {
+              "id": "evening-10",
+              "name": {
+                "value": "a night out"
+              }
+            },
+            {
+              "id": "evening-11",
+              "name": {
+                "value": "dinner"
+              }
+            },
+            {
+              "id": "evening-12",
+              "name": {
+                "value": "going to dinner"
+              }
+            },
+            {
+              "id": "evening-13",
+              "name": {
+                "value": "going out for dinner"
+              }
+            },
+            {
+              "id": "evening-14",
+              "name": {
+                "value": "dinner with friends"
+              }
+            },
+            {
+              "id": "evening-15",
+              "name": {
+                "value": "a date"
+              }
+            },
+            {
+              "id": "evening-16",
+              "name": {
+                "value": "going on a date"
+              }
+            },
+            {
+              "id": "evening-17",
+              "name": {
+                "value": "date night"
+              }
+            },
+            {
+              "id": "evening-18",
+              "name": {
+                "value": "drinks"
+              }
+            },
+            {
+              "id": "evening-19",
+              "name": {
+                "value": "going for drinks"
+              }
+            },
+            {
+              "id": "evening-20",
+              "name": {
+                "value": "going to a bar"
+              }
+            },
+            {
+              "id": "evening-21",
+              "name": {
+                "value": "a concert"
+              }
+            },
+            {
+              "id": "evening-22",
+              "name": {
+                "value": "going to a concert"
+              }
+            },
+            {
+              "id": "evening-23",
+              "name": {
+                "value": "going to the theatre"
+              }
+            },
+            {
+              "id": "evening-24",
+              "name": {
+                "value": "going to a restaurant"
+              }
+            },
+            {
+              "id": "everyday-0",
+              "name": {
+                "value": "lunch"
+              }
+            },
+            {
+              "id": "everyday-1",
+              "name": {
+                "value": "lunch with friends"
+              }
+            },
+            {
+              "id": "everyday-2",
+              "name": {
+                "value": "going to lunch"
+              }
+            },
+            {
+              "id": "everyday-3",
+              "name": {
+                "value": "brunch"
+              }
+            },
+            {
+              "id": "everyday-4",
+              "name": {
+                "value": "brunch with friends"
+              }
+            },
+            {
+              "id": "everyday-5",
+              "name": {
+                "value": "going to brunch"
+              }
+            },
+            {
+              "id": "everyday-6",
+              "name": {
+                "value": "coffee"
+              }
+            },
+            {
+              "id": "everyday-7",
+              "name": {
+                "value": "going for coffee"
+              }
+            },
+            {
+              "id": "everyday-8",
+              "name": {
+                "value": "coffee with friends"
+              }
+            },
+            {
+              "id": "everyday-9",
+              "name": {
+                "value": "errands"
+              }
+            },
+            {
+              "id": "everyday-10",
+              "name": {
+                "value": "running errands"
+              }
+            },
+            {
+              "id": "everyday-11",
+              "name": {
+                "value": "going shopping"
+              }
+            },
+            {
+              "id": "everyday-12",
+              "name": {
+                "value": "shopping"
+              }
+            },
+            {
+              "id": "everyday-13",
+              "name": {
+                "value": "travelling"
+              }
+            },
+            {
+              "id": "everyday-14",
+              "name": {
+                "value": "traveling"
+              }
+            },
+            {
+              "id": "everyday-15",
+              "name": {
+                "value": "going to the airport"
+              }
+            },
+            {
+              "id": "everyday-16",
+              "name": {
+                "value": "going to the movies"
+              }
+            },
+            {
+              "id": "everyday-17",
+              "name": {
+                "value": "something casual"
+              }
+            },
+            {
+              "id": "work-0",
+              "name": {
+                "value": "work"
+              }
+            },
+            {
+              "id": "work-1",
+              "name": {
+                "value": "going to work"
+              }
+            },
+            {
+              "id": "work-2",
+              "name": {
+                "value": "the office"
+              }
+            },
+            {
+              "id": "work-3",
+              "name": {
+                "value": "going to the office"
+              }
+            },
+            {
+              "id": "work-4",
+              "name": {
+                "value": "a meeting"
+              }
+            },
+            {
+              "id": "work-5",
+              "name": {
+                "value": "a client meeting"
+              }
+            },
+            {
+              "id": "work-6",
+              "name": {
+                "value": "an interview"
+              }
+            },
+            {
+              "id": "work-7",
+              "name": {
+                "value": "going to an interview"
+              }
+            },
+            {
+              "id": "work-8",
+              "name": {
+                "value": "a presentation"
+              }
+            },
+            {
+              "id": "work-9",
+              "name": {
+                "value": "a conference"
+              }
+            },
+            {
+              "id": "work-10",
+              "name": {
+                "value": "business"
+              }
+            },
+            {
+              "id": "special-0",
+              "name": {
+                "value": "a wedding"
+              }
+            },
+            {
+              "id": "special-1",
+              "name": {
+                "value": "going to a wedding"
+              }
+            },
+            {
+              "id": "special-2",
+              "name": {
+                "value": "a party"
+              }
+            },
+            {
+              "id": "special-3",
+              "name": {
+                "value": "going to a party"
+              }
+            },
+            {
+              "id": "special-4",
+              "name": {
+                "value": "a birthday party"
+              }
+            },
+            {
+              "id": "special-5",
+              "name": {
+                "value": "going to a birthday party"
+              }
+            },
+            {
+              "id": "special-6",
+              "name": {
+                "value": "an anniversary"
+              }
+            },
+            {
+              "id": "special-7",
+              "name": {
+                "value": "a graduation"
+              }
+            },
+            {
+              "id": "special-8",
+              "name": {
+                "value": "a formal event"
+              }
+            },
+            {
+              "id": "special-9",
+              "name": {
+                "value": "a special occasion"
+              }
+            },
+            {
+              "id": "special-10",
+              "name": {
+                "value": "a gala"
+              }
+            },
+            {
+              "id": "active-0",
+              "name": {
+                "value": "the gym"
+              }
+            },
+            {
+              "id": "active-1",
+              "name": {
+                "value": "going to the gym"
+              }
+            },
+            {
+              "id": "active-2",
+              "name": {
+                "value": "a run"
+              }
+            },
+            {
+              "id": "active-3",
+              "name": {
+                "value": "going for a run"
+              }
+            },
+            {
+              "id": "active-4",
+              "name": {
+                "value": "a hike"
+              }
+            },
+            {
+              "id": "active-5",
+              "name": {
+                "value": "going hiking"
+              }
+            },
+            {
+              "id": "active-6",
+              "name": {
+                "value": "going on a hike"
+              }
+            },
+            {
+              "id": "active-7",
+              "name": {
+                "value": "a workout"
+              }
+            },
+            {
+              "id": "active-8",
+              "name": {
+                "value": "working out"
+              }
+            },
+            {
+              "id": "active-9",
+              "name": {
+                "value": "sports"
+              }
+            },
+            {
+              "id": "active-10",
+              "name": {
+                "value": "playing tennis"
+              }
+            },
+            {
+              "id": "active-11",
+              "name": {
+                "value": "playing golf"
+              }
+            }
+          ]
+        }
+      ]
     }
   }
 }
