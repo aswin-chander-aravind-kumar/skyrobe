@@ -165,7 +165,7 @@ Rules from the person, which come before taste: items marked special are only fo
 
 Colours must follow Sanzo Wada's "A Dictionary of Color Combinations". The request lists combinations from the book. Choose one per outfit whose colours are close to the clothes, put its number in combination, and name it with its colours in colour_reason. White is plain background and goes with any of them. If nothing is close, leave combination empty and say so. Never cite a combination that is not listed.
 
-Dress for the feels-like range across the whole day, including rain and wind. Avoid what was worn in the last few days.
+Dress for the feels-like range across the whole day, including rain and wind. On a wet day never choose white, cream or other pale pants, pale or canvas shoes, or anything suede, unless it is waterproof or there is no other option; if there is none, say so in weather_reason. Avoid what was worn in the last few days.
 
 In both reasons, call each piece by its name from the wardrobe and include its colour.
 
