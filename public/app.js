@@ -9,7 +9,7 @@ import { zip } from './zip.js';
 
 const $ = (s, r = document) => r.querySelector(s), main = $('#main'), sheet = $('#sheet');
 const mem = { get: k => { try { return JSON.parse(localStorage.getItem('w.' + k)); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem('w.' + k, JSON.stringify(v)); } catch { /* private window */ } } };
-const S = { items: [], wears: [], trips: [], ai: false, place: mem.get('place'), w: null, live: null, sky: null, occ: mem.get('occ') || 'everyday', looks: [], pick: 0, by: 'mac', shuffle: 0, note: '', must: null, cat: 'all', q: '', sort: 'new', trip: null, busy: false, msg: '', missing: [], err: '' };
+const S = { items: [], wears: [], trips: [], ai: false, place: mem.get('place'), w: null, live: null, sky: null, occ: mem.get('occ') || 'everyday', looks: [], pick: 0, by: 'mac', shuffle: 0, past: [], note: '', must: null, cat: 'all', q: '', sort: 'new', trip: null, busy: false, msg: '', missing: [], err: '' };
 const id = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8), I = k => S.items.find(i => i.id === k), today = () => wx.iso(new Date());
 const cur = () => mem.get('cur') || '$', money = v => cur() + (v >= 100 ? Math.round(v) : v.toFixed(2));
 const tint = () => setSeason(SEASONS[mem.get('season')] ? mem.get('season') : seasonFor(new Date(), S.place?.lat));
@@ -39,8 +39,14 @@ sheet.addEventListener('click', e => { if (e.target === sheet || e.target.closes
 
 // ---------- today ----------
 const recent = () => { const r = {}, now = wx.day(today()); for (const w of S.wears) { const d = Math.round((now - wx.day(w.date)) / 864e5); if (d > 0 && d < 8) for (const i of w.items) r[i] = Math.min(r[i] ?? 9, d); } return r; };
+// Remembers what Shuffle has shown today, so it moves on to new outfits until the good ones run out.
+function shuffle() {
+  const key = [today(), S.occ, S.must?.id].join(), old = mem.get('shown'), list = old?.key === key ? old.list : S.past, has = new Set(list.map(x => x.join()));
+  S.past = [...list, ...S.looks.map(l => l.ids).filter(x => !has.has(x.join()))].slice(-400); mem.set('shown', { key, list: S.past }); S.shuffle++;
+}
 function restyle() {
-  if (!S.w) return; const r = plan(S.items, S.w, { occasion: S.occ, seed: S.w.date + S.shuffle, recent: recent(), must: S.must, count: 3 });
+  if (!S.w) return; const r = plan(S.items, S.w, { occasion: S.occ, seed: S.w.date + S.shuffle, recent: recent(), must: S.must, count: 3, shown: S.past });
+  if (r.again) { S.past = []; mem.set('shown', null); }
   S.looks = r.looks; S.missing = r.missing; S.pick = 0; S.by = 'mac';
 }
 const brief = w => ({ date: w.date, summary: w.words, feels_like_low_c: Math.round(w.feelsLo), feels_like_high_c: Math.round(w.feelsHi), rain_chance_percent: w.rain, rainiest_hour: w.rainAt, wind_kmh: Math.round(w.wind), uv_index: w.uv, kind: w.dayKind });
@@ -260,12 +266,12 @@ document.addEventListener('click', safe(async e => {
   else if (has('retry')) { S.err = ''; drawToday(); refresh(); }
   else if (has('gps')) { mem.set('place', null); S.place = null; go(); }
   else if (has('sky')) { const p = $('#phase').value; close(); previewSky(d.sky, p); }
-  else if (has('occ')) { S.occ = d.occ; if (S.occ !== 'special') mem.set('occ', S.occ); S.must = null; restyle(); drawToday(); await askClaude(); drawToday(); }
-  else if (has('shuffle')) { S.shuffle++; const was = S.looks[S.pick].ids.join(); restyle(); if (S.looks[0]?.ids.join() === was && S.looks[1]) S.looks.push(S.looks.shift()); drawToday(); }
-  else if (has('free')) { S.must = null; restyle(); drawToday(); }
+  else if (has('occ')) { S.occ = d.occ; S.past = []; if (S.occ !== 'special') mem.set('occ', S.occ); S.must = null; restyle(); drawToday(); await askClaude(); drawToday(); }
+  else if (has('shuffle')) { const was = S.looks[S.pick].ids.join(); shuffle(); restyle(); if (S.looks[0]?.ids.join() === was && S.looks[1]) S.looks.push(S.looks.shift()); drawToday(); }
+  else if (has('free')) { S.must = null; S.past = []; restyle(); drawToday(); }
   else if (has('pick')) { S.pick = +d.pick; drawToday(); $('.panel').scrollIntoView({ block: 'nearest' }); }
   else if (has('swap')) swapSheet(d.swap);
-  else if (has('around')) { const i = I(d.around); if (i.laundry) return toast('That piece is in the laundry.'); if (!S.live) return toast('Waiting for the weather. Try again in a moment.'); S.must = i; restyle(); close(); if (route() === 'today') drawToday(); else location.hash = 'today'; scrollTo(0, 0); }
+  else if (has('around')) { const i = I(d.around); if (i.laundry) return toast('That piece is in the laundry.'); if (!S.live) return toast('Waiting for the weather. Try again in a moment.'); S.must = i; S.past = []; restyle(); close(); if (route() === 'today') drawToday(); else location.hash = 'today'; scrollTo(0, 0); }
   else if (has('wear')) { const w = { id: today(), date: today(), items: S.looks[S.pick].ids }; await api('wears/' + w.id, 'PUT', w); S.wears = S.wears.filter(x => x.id !== w.id).concat(w); drawToday(); toast('Logged. Tomorrow will avoid repeating these.'); }
   else if (has('cat')) { S.cat = d.cat; $('.tabs').querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x === b)); $('#cells').innerHTML = cells(); b.scrollIntoView({ inline: 'center', block: 'nearest' }); }
   else if (has('item')) form(I(d.item), false);
@@ -276,7 +282,7 @@ document.addEventListener('click', safe(async e => {
   else if (has('back')) { S.trip = null; drawTrips(); }
   else if (has('deltrip')) confirmSheet('Delete this trip?', 'The outfits and packing list will be removed. Your clothes stay.', 'Delete trip', async () => { await api('trips/' + S.trip, 'DELETE'); S.trips = S.trips.filter(t => t.id !== S.trip); S.trip = null; });
 }));
-document.addEventListener('submit', safe(async e => { if (e.target.id !== 'askf') return; e.preventDefault(); S.note = $('#note').value.trim(); const o = occasionFrom(S.note); if (o) S.occ = o; S.must = null; S.shuffle++; restyle(); if (S.ai && !S.sky) return askClaude(true); S.msg = o ? `Dressed for ${OCC[o][0].toLowerCase()}. Connect Claude for more specific requests.` : S.note ? 'Without Claude, the stylist only understands plans such as work, dinner, gym or coffee.' : ''; drawToday(); }));
+document.addEventListener('submit', safe(async e => { if (e.target.id !== 'askf') return; e.preventDefault(); S.note = $('#note').value.trim(); const o = occasionFrom(S.note); if (o) S.occ = o; S.must = null; S.past = []; S.shuffle++; restyle(); if (S.ai && !S.sky) return askClaude(true); S.msg = o ? `Dressed for ${OCC[o][0].toLowerCase()}. Connect Claude for more specific requests.` : S.note ? 'Without Claude, the stylist only understands plans such as work, dinner, gym or coffee.' : ''; drawToday(); }));
 document.addEventListener('input', e => { if (e.target.id === 'q') { S.q = e.target.value; $('#cells').innerHTML = cells(); } });
 document.addEventListener('change', e => { const t = e.target; if (t.id === 'sort') { S.sort = t.value; $('#cells').innerHTML = cells(); } if (t.id === 'unit') { fmt.unit = t.value; mem.set('unit', t.value); const by = S.by; if (by === 'mac') S.looks = S.looks.map(l => ({ ids: l.ids, ...explain(l.ids.map(I), S.w, S.occ) })); draw(); } if (t.id === 'season-pick') { mem.set('season', t.value); tint(); } if (t.id === 'cur') { mem.set('cur', t.value); draw(); } });
 $('#files').addEventListener('change', safe(async e => { queue = [...e.target.files]; e.target.value = ''; await next(); }));

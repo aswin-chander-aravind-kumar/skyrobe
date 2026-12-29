@@ -94,6 +94,13 @@ export function plan(items, w, o = {}) {
     return s;
   };
   const memo = new Map(ok.map(i => [i.id, own(i)])), O = i => memo.get(i.id);
+  // Shuffle: leave out outfits already shown, and let the pieces shown least come forward.
+  const past = o.shown || [], count = {}, core = v => v.map(x => x.id).sort().join(), CORE = ['outer', 'mid', 'base', 'bottom', 'shoes'];
+  for (const ids of past) for (const i of ids) count[i] = (count[i] || 0) + 1;
+  const least = {}; for (const i of ok) { const r = roleOf(i); least[r] = Math.min(least[r] ?? 1e9, count[i.id] || 0); }
+  const last = new Set(past.slice(-3).flat()), isTop = i => ['mid', 'base'].includes(roleOf(i)); // tops are what make an outfit feel repeated, so they rotate hardest
+  const tired = i => Math.min(isTop(i) ? 5 : 2.5, ((count[i.id] || 0) - least[roleOf(i)]) * (isTop(i) ? 1 : .6)) + (last.has(i.id) ? (isTop(i) ? 2.5 : .5) : 0), rest = v => sum(v, tired);
+  const done = new Set(past.map(ids => core(ids.map(i => items.find(x => x.id === i)).filter(x => x && CORE.includes(roleOf(x))))));
   let ups = [];
   const inner = [...base.map(b => [b]), ...mid.map(m => [m]), ...base.flatMap(b => mid.map(m => [m, b]))];
   // Everyday and work start from a T-shirt rather than a shirt; evenings and occasions wear a shirt when it is cold.
@@ -102,7 +109,7 @@ export function plan(items, w, o = {}) {
     if (casual && tees) { if (c === 'shirt' || (a.length > 1 && ['halfshirt', 'polo'].includes(c))) return null; if (!b) return -1.5; }
     return dressy && w.feelsHi < 15 ? (c === 'shirt' ? 1.5 : c === 'tshirt' ? -2 : 0) : 0; };
   for (const u of inner) for (const j of outer) { const a = j ? [j, ...u] : u, rule = layers(a); if (rule === null) continue; if (o.must && ['base', 'mid', 'outer'].includes(roleOf(o.must)) && !a.includes(o.must)) continue; ups.push([rule + upperScore(a, w, f, casual) + sum(a, O) / Math.sqrt(a.length), a]); }
-  ups = ups.sort((a, b) => b[0] - a[0]).slice(0, 140);
+  ups = ups.map(([s, a]) => [s, a, s - rest(a)]).sort((a, b) => b[2] - a[2]).slice(0, 200);
   const wet = wetDay(w), full = [];
   for (const [us, u] of ups) for (const b of bottoms) {
     if (o.must && roleOf(o.must) === 'bottom' && b !== o.must) continue;
@@ -115,12 +122,16 @@ export function plan(items, w, o = {}) {
       full.push([bs + O(s) + (wet ? (s.waterproof ? 1.3 : -.7) : 0) - Math.abs(s.warmth - (w.feelsLo < 8 ? 4 : w.feelsLo < 18 ? 3 : 1)) * .3 - (w.feelsHi > 24 && s.kind === 'boot' ? 2.5 : 0) - Math.abs(s.formality - f) ** 1.5 * .6 + (isShort && s.kind === 'boot' ? -3 : 0) + (f > 1.5 ? classic(b) + classic(s) : 0) + harmony(v) * 3.4 - (Math.max(...v.map(x => +x.formality)) - Math.min(...v.map(x => +x.formality)) > 2 ? 1.2 : 0), v]);
     }
   }
-  full.sort((a, b) => b[0] - a[0]);
+  let top = -1e9; for (const [s] of full) if (s > top) top = s;
+  const unseen = room => full.filter(([s, v]) => s > top - room && !done.has(core(v))).map(([s, v]) => [s - rest(v), v]), enough = o.count || 3;
+  let good = past.length ? unseen(5) : full; if (past.length && good.length < enough) good = unseen(8); // look a little further before starting over
+  if (past.length && good.length < enough) return { ...plan(items, w, { ...o, shown: [] }), again: true }; // every good outfit has been shown, so start over
+  good.sort((a, b) => b[0] - a[0]);
   const picks = [], roles = v => new Set(v.map(x => x.id));
-  for (const strict of [true, false]) for (const [, v] of full) { if (picks.length >= (o.count || 3)) break;
+  for (const strict of [true, false]) for (const [, v] of good) { if (picks.length >= (o.count || 3)) break;
     const tops = v.filter(x => ['base', 'mid', 'outer'].includes(roleOf(x))), t0 = tops.at(-1);
     if (picks.every(p => { const s = roles(p), same = v.filter(x => s.has(x.id)).length; return strict ? !(s.has(t0.id)) && same <= Math.max(1, v.length - 3) : same < v.length - (pairs.length ? 1 : 0); })) picks.push(v); }
-  return { looks: picks.map(v => { const all = finish(v, ok, w, f, O, o.must); return { ids: all.map(i => i.id), ...explain(all, w, o.occasion) }; }), missing: [] };
+  return { looks: picks.map(v => { const all = finish(v, ok, w, f, i => O(i) - tired(i) * .5, o.must); return { ids: all.map(i => i.id), ...explain(all, w, o.occasion) }; }), missing: [] };
 }
 function finish(v, ok, w, f, O, must) {
   const out = [...v], shoes = v.find(x => x.category === 'shoes'), bot = v.find(x => roleOf(x) === 'bottom'), dress = sum(v, x => +x.formality) / v.length;
