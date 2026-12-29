@@ -82,8 +82,8 @@ function upperScore(u, w, f) {
 export function plan(items, w, o = {}) {
   const f = OCC[o.occasion]?.[1] ?? 3.2, seed = o.seed || '', use = o.used || {}, recent = o.recent || {};
   const ok = items.filter(i => !i.laundry && !(o.avoid || []).includes(i.id)), by = c => ok.filter(i => roleOf(i) === c);
-  const base = by('base'), mid = by('mid'), outer = [null, ...by('outer')], bottoms = by('bottom'), shoes = by('shoes');
-  const missing = [!(base.length + mid.length) && 'a top', !bottoms.length && 'pants or shorts', !shoes.length && 'shoes'].filter(Boolean);
+  const base = by('base'), mid = by('mid'), outer = [null, ...by('outer')], bottoms = by('bottom'), pairs = by('shoes'), shoes = pairs.length ? pairs : [null]; // outfits still work before any shoes are added
+  const missing = [!(base.length + mid.length) && 'a top', !bottoms.length && 'pants or shorts'].filter(Boolean);
   if (missing.length) return { looks: [], missing };
   const own = i => { // freshness, favourites, a little daily variety, and repeat rules on trips
     const n = use[i.id] || 0, r = roleOf(i), d = recent[i.id];
@@ -104,7 +104,8 @@ export function plan(items, w, o = {}) {
     const bs = us + (isShort ? Math.max(-9, Math.min(1.5, warm)) - (f > 3 ? 3 : 0) - (u.some(x => x.category === 'jacket') && !u.some(x => x.waterproof) ? 2 : 0) : warm) - Math.abs(b.formality - f) ** 1.5 * .55 + O(b);
     for (const s of shoes) {
       if (o.must && o.must.category === 'shoes' && s !== o.must) continue;
-      const v = [...u, b, s];
+      const v = s ? [...u, b, s] : [...u, b];
+      if (!s) { full.push([bs + (f > 1.5 ? classic(b) : 0) + harmony(v) * 3.4 - (Math.max(...v.map(x => +x.formality)) - Math.min(...v.map(x => +x.formality)) > 2 ? 1.2 : 0), v]); continue; }
       full.push([bs + O(s) + (wet ? (s.waterproof ? 1.3 : -.7) : 0) - Math.abs(s.warmth - (w.feelsLo < 8 ? 4 : w.feelsLo < 18 ? 3 : 1)) * .3 - (w.feelsHi > 24 && s.kind === 'boot' ? 2.5 : 0) - Math.abs(s.formality - f) ** 1.5 * .6 + (isShort && s.kind === 'boot' ? -3 : 0) + (f > 1.5 ? classic(b) + classic(s) : 0) + harmony(v) * 3.4 - (Math.max(...v.map(x => +x.formality)) - Math.min(...v.map(x => +x.formality)) > 2 ? 1.2 : 0), v]);
     }
   }
@@ -112,14 +113,14 @@ export function plan(items, w, o = {}) {
   const picks = [], roles = v => new Set(v.map(x => x.id));
   for (const strict of [true, false]) for (const [, v] of full) { if (picks.length >= (o.count || 3)) break;
     const tops = v.filter(x => ['base', 'mid', 'outer'].includes(roleOf(x))), t0 = tops.at(-1);
-    if (picks.every(p => { const s = roles(p), same = v.filter(x => s.has(x.id)).length; return strict ? !(s.has(t0.id)) && same <= Math.max(1, v.length - 3) : same < v.length - 1; })) picks.push(v); }
+    if (picks.every(p => { const s = roles(p), same = v.filter(x => s.has(x.id)).length; return strict ? !(s.has(t0.id)) && same <= Math.max(1, v.length - 3) : same < v.length - (pairs.length ? 1 : 0); })) picks.push(v); }
   return { looks: picks.map(v => { const all = finish(v, ok, w, f, O, o.must); return { ids: all.map(i => i.id), ...explain(all, w, o.occasion) }; }), missing: [] };
 }
 function finish(v, ok, w, f, O, must) {
   const out = [...v], shoes = v.find(x => x.category === 'shoes'), bot = v.find(x => roleOf(x) === 'bottom'), dress = sum(v, x => +x.formality) / v.length;
   const best = (cat, fn, min = -9) => { if (must?.category === cat) return out.push(must); const r = ok.filter(i => i.category === cat).map(i => [fn(i) + O(i) * .6, i]).sort((a, b) => b[0] - a[0])[0]; if (r && r[0] > min) out.push(r[1]); };
   best('watch', i => -Math.abs(i.formality - (f >= 3.8 ? 4.6 : (dress + f) / 2)));
-  if (bot.category !== 'shorts' && bot.formality >= 2 && f > 1.5) best('belt', i => (gap(tone(i).h, tone(shoes).h) < 40 && Math.abs(tone(i).l - tone(shoes).l) < .16 ? 2 : -Math.abs(tone(i).l - tone(shoes).l)) + (nameOf(i.color) === nameOf(shoes.color) ? 1 : 0));
+  if (bot.category !== 'shorts' && bot.formality >= 2 && f > 1.5) best('belt', i => !shoes ? 0 : (gap(tone(i).h, tone(shoes).h) < 40 && Math.abs(tone(i).l - tone(shoes).l) < .16 ? 2 : -Math.abs(tone(i).l - tone(shoes).l)) + (nameOf(i.color) === nameOf(shoes.color) ? 1 : 0));
   const near = i => Math.min(...v.map(x => Math.abs(tone(x).l - tone(i).l)));
   if (must && roleOf(must) === 'hat') out.push(must); // one thing on the head
   else if (w.feelsLo < 3 && f < 4.5) best('beanie', i => 2 - near(i));
@@ -159,7 +160,7 @@ export function explain(all, w, occasion) {
   if (white.length) C.push(`White sits outside the combination, as a plain background.`);
   else if (top && bot && Math.abs(tone(top).l - tone(bot).l) > .28) C.push(`The ${tone(top).l > tone(bot).l ? 'lighter' : 'darker'} ${noun(top)} gives a clean break at the waist.`);
   const belt = all.find(x => x.category === 'belt'); if (belt && shoes && nameOf(belt.color) === nameOf(shoes.color)) C.push(`Belt and shoes match in ${nameOf(shoes.color)}.`);
-  const lead = [...up].filter(x => !paper(x)).sort((a, b) => tone(b).s - tone(a).s)[0] || top, a = nameOf(lead.color), b = nameOf(bot.color) === a ? nameOf(shoes.color) : nameOf(bot.color);
+  const lead = [...up].filter(x => !paper(x)).sort((a, b) => tone(b).s - tone(a).s)[0] || top, a = nameOf(lead.color), b = nameOf(bot.color) === a && shoes ? nameOf(shoes.color) : nameOf(bot.color);
   return { title: a === b ? `All ${a}` : `${cap(a)} and ${b}`, weather: W.join(' '), colour: C.join(' '), book: book?.follows ? book.n : null };
 }
 export function occasionFrom(t) { return /gym|run|hike|sport|training|walk the dog|cycling/i.test(t) ? 'active' : /dinner|date|party|wedding|theatre|drinks|evening|club/i.test(t) ? 'evening' : /work|office|meeting|client|interview|business|conference|presentation/i.test(t) ? 'work' : /casual|coffee|relax|errand|weekend|travel|shopping/i.test(t) ? 'everyday' : null; }

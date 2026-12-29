@@ -152,7 +152,7 @@ Each item has an id, category, colour, pattern, material, warmth (1 light to 5 h
 
 Categories: shirt is a full-sleeve shirt and halfshirt a half-sleeve one. jeans, chinos, dresspants, cargos and pants are all pants. Wear a turtleneck on its own or under a jacket.
 
-Every outfit needs an upper layer, one pair of pants or shorts, and one pair of shoes. Add a mid layer or a jacket when the feels-like temperature calls for it, keeping shirts and t-shirts underneath. Finish with a watch, belt, perfume or hat where they help. Use at most one item per category and only ids from the list.
+Every outfit needs an upper layer, one pair of pants or shorts, and one pair of shoes. If the wardrobe has no shoes, leave them out and do not mention them. Add a mid layer or a jacket when the feels-like temperature calls for it, keeping shirts and t-shirts underneath. Finish with a watch, belt, perfume or hat where they help. Use at most one item per category and only ids from the list.
 
 The person's taste is clean, minimal and old money. Use the fewest pieces that suit the weather, usually one or two upper layers. Prefer classic shapes and natural cloth: shirts, fine knitwear, quarter zips, wool coats, chinos, wool trousers, loafers, leather boots. Keep to quiet colours and at most one pattern. Leave hoodies, puffers, caps and technical pieces out unless the weather or an active occasion really needs them. A watch and a belt that matches the shoes are enough.
 
@@ -251,7 +251,7 @@ def wearable(look, items):
         if cat and cat not in seen:
             seen.add(cat)
             ids.append(i)
-    if not (seen & UPPER and "pants" in seen and "shoes" in seen):
+    if not (seen & UPPER and "pants" in seen and ("shoes" in seen or not any(i.get("category") == "shoes" for i in items.values()))):
         return None
     number = look.combination if look.combination in {p["n"] for p in combinations()} else None
     return {**look.model_dump(), "item_ids": ids, "combination": number}
