@@ -1,8 +1,13 @@
 // The on-device stylist: scores combinations for warmth, rain, occasion and colour, and explains itself.
 import { hsl, nameOf, lab } from './color.js';
-export const CATS = [['shirt', 'Shirts', 'shirt'], ['tshirt', 'T-shirts', 'T-shirt'], ['sweatshirt', 'Sweatshirts', 'sweatshirt'], ['hoodie', 'Hoodies', 'hoodie'], ['quarterzip', 'Quarter zips', 'quarter zip'], ['jacket', 'Jackets', 'jacket'], ['pants', 'Pants', 'pants'], ['shorts', 'Shorts', 'shorts'], ['shoes', 'Shoes', 'shoes'], ['watch', 'Watches', 'watch'], ['belt', 'Belts', 'belt'], ['hat', 'Hats and beanies', 'hat'], ['perfume', 'Perfume', 'perfume']];
+// key, name in lists, name in a sentence, group in the form
+export const CATS = [
+  ['shirt', 'Full-sleeve shirts', 'shirt', 'Tops'], ['halfshirt', 'Half-sleeve shirts', 'half-sleeve shirt', 'Tops'], ['polo', 'Polo shirts', 'polo', 'Tops'], ['tshirt', 'T-shirts', 'T-shirt', 'Tops'], ['turtleneck', 'Turtlenecks', 'turtleneck', 'Tops'],
+  ['quarterzip', 'Quarter zips', 'quarter zip', 'Tops'], ['sweatshirt', 'Sweatshirts', 'sweatshirt', 'Tops'], ['hoodie', 'Hoodies', 'hoodie', 'Tops'], ['jacket', 'Jackets', 'jacket', 'Tops'],
+  ['jeans', 'Jeans', 'jeans', 'Pants'], ['chinos', 'Chinos', 'chinos', 'Pants'], ['dresspants', 'Dress pants', 'dress pants', 'Pants'], ['cargos', 'Cargos', 'cargos', 'Pants'], ['pants', 'Other pants', 'pants', 'Pants'], ['shorts', 'Shorts', 'shorts', 'Pants'],
+  ['shoes', 'Shoes', 'shoes', 'Finishing'], ['watch', 'Watches', 'watch', 'Finishing'], ['belt', 'Belts', 'belt', 'Finishing'], ['hat', 'Hats', 'hat', 'Finishing'], ['beanie', 'Beanies', 'beanie', 'Finishing'], ['perfume', 'Perfume', 'perfume', 'Finishing']];
 export const OCC = { everyday: ['Everyday', 3.2], work: ['Work', 3.8], evening: ['Evening', 4], active: ['Active', 1.2] };
-const ROLE = { shirt: 'base', tshirt: 'base', sweatshirt: 'mid', hoodie: 'mid', quarterzip: 'mid', jacket: 'outer', pants: 'bottom', shorts: 'bottom' };
+const ROLE = { shirt: 'base', halfshirt: 'base', polo: 'base', turtleneck: 'base', tshirt: 'base', sweatshirt: 'mid', hoodie: 'mid', quarterzip: 'mid', jacket: 'outer', jeans: 'bottom', chinos: 'bottom', dresspants: 'bottom', cargos: 'bottom', pants: 'bottom', shorts: 'bottom', beanie: 'hat' };
 export const roleOf = i => ROLE[i.category] || i.category;
 export const ORDER = ['outer', 'mid', 'base', 'bottom', 'shoes', 'watch', 'belt', 'hat', 'perfume'];
 const NEED = [[-12, 13], [-4, 11.5], [2, 10], [7, 8.3], [12, 6.2], [17, 4], [21, 2.4], [25, 1.3], [30, 1]];
@@ -48,7 +53,7 @@ function harmony(ps) {
 }
 // Clean, minimal, old money: classic shapes and natural cloth up, sporty and technical pieces down.
 function classic(i) {
-  let s = { shirt: .7, quarterzip: .8, hoodie: -3, sweatshirt: -.8, tshirt: -.2, shorts: -.2 }[i.category] || 0;
+  let s = { shirt: .7, halfshirt: .4, polo: .5, turtleneck: .9, chinos: .3, dresspants: .3, cargos: -1.6, quarterzip: .8, hoodie: -3, sweatshirt: -.8, tshirt: -.2, shorts: -.2 }[i.category] || 0;
   s += { coat: .8, puffer: -.7, loafer: .8, boot: .6, cap: -1 }[i.kind] || 0;
   if (/wool|merino|cashmere|linen|oxford|suede|flannel|poplin|tweed|silk|camel|corduroy|twill/i.test(i.material)) s += .4;
   if (/technical|mesh|nylon|fleece|polyester/i.test(i.material)) s -= .7;
@@ -66,7 +71,9 @@ function upperScore(u, w, f) {
   if (/suede/i.test(outer?.material) && wetDay(w)) s -= 3;
   if (w.feelsHi - w.feelsLo > 7 && u.length > 1) s += .5;
   s -= sum(u, x => Math.abs(x.formality - f) ** 1.5) / u.length * .75;
-  if (u.some(x => x.category === 'hoodie') && u.some(x => x.category === 'shirt')) s -= .9;
+  if (u.some(x => x.category === 'hoodie') && u.some(x => ['shirt', 'halfshirt', 'polo', 'turtleneck'].includes(x.category))) s -= .9;
+  if (u.some(x => x.category === 'turtleneck')) s -= Math.max(0, w.feelsHi - 17) * .7; // a high neck is for cool days
+  if (u.some(x => roleOf(x) === 'mid')) s -= u.some(x => x.category === 'turtleneck') ? 1.6 : u.some(x => x.category === 'halfshirt') ? .8 : 0; // these are worn on their own or under a jacket
   if (f > 3.3) s -= u.filter(x => ['tshirt', 'hoodie', 'sweatshirt'].includes(x.category)).length * .9;
   if (u.some(x => x.category === 'hoodie') && outer?.kind === 'coat') s -= .5;
   if (f > 1.5) s += sum(u, classic) / Math.sqrt(u.length) - Math.max(0, u.length - 2) * .7;
@@ -112,11 +119,13 @@ function finish(v, ok, w, f, O, must) {
   const out = [...v], shoes = v.find(x => x.category === 'shoes'), bot = v.find(x => roleOf(x) === 'bottom'), dress = sum(v, x => +x.formality) / v.length;
   const best = (cat, fn, min = -9) => { if (must?.category === cat) return out.push(must); const r = ok.filter(i => i.category === cat).map(i => [fn(i) + O(i) * .6, i]).sort((a, b) => b[0] - a[0])[0]; if (r && r[0] > min) out.push(r[1]); };
   best('watch', i => -Math.abs(i.formality - (f >= 3.8 ? 4.6 : (dress + f) / 2)));
-  if (bot.category === 'pants' && bot.formality >= 2 && f > 1.5) best('belt', i => (gap(tone(i).h, tone(shoes).h) < 40 && Math.abs(tone(i).l - tone(shoes).l) < .16 ? 2 : -Math.abs(tone(i).l - tone(shoes).l)) + (nameOf(i.color) === nameOf(shoes.color) ? 1 : 0));
-  const beanie = i => i.kind === 'beanie' || (!i.kind && i.warmth >= 3);
-  if (w.feelsLo < 3 && f < 4.5) best('hat', i => (beanie(i) ? 2 : -9) - Math.min(...v.map(x => Math.abs(tone(x).l - tone(i).l))), -3);
-  else if (w.uv >= 4 && f < 1.5 && !wetDay(w)) best('hat', i => (beanie(i) ? -9 : 2) - Math.min(...v.map(x => Math.abs(tone(x).l - tone(i).l))), -3);
+  if (bot.category !== 'shorts' && bot.formality >= 2 && f > 1.5) best('belt', i => (gap(tone(i).h, tone(shoes).h) < 40 && Math.abs(tone(i).l - tone(shoes).l) < .16 ? 2 : -Math.abs(tone(i).l - tone(shoes).l)) + (nameOf(i.color) === nameOf(shoes.color) ? 1 : 0));
+  const near = i => Math.min(...v.map(x => Math.abs(tone(x).l - tone(i).l)));
+  if (must && roleOf(must) === 'hat') out.push(must); // one thing on the head
+  else if (w.feelsLo < 3 && f < 4.5) best('beanie', i => 2 - near(i));
+  else if (w.uv >= 4 && !wetDay(w)) best('hat', i => (i.kind === 'brim' ? (f < 1.5 ? .5 : f < 3 && w.uv >= 6 ? 2 : -9) : f < 1.5 ? 2 : -9) - near(i), -3);
   best('perfume', i => -Math.abs(i.warmth - (w.feelsHi > 21 ? 1 : w.feelsHi > 12 ? 2.6 : 5) - (f >= 4 ? .8 : 0)));
+  if (must && !out.includes(must)) out.push(must);
   return sortLook(out);
 }
 export const sortLook = a => [...a].sort((x, y) => ORDER.indexOf(roleOf(x)) - ORDER.indexOf(roleOf(y)));

@@ -135,8 +135,9 @@ class TripPlan(BaseModel):
 
 class Tags(BaseModel):
     name: str
-    category: Literal["shirt", "tshirt", "sweatshirt", "hoodie", "jacket", "quarterzip", "pants",
-                      "shorts", "shoes", "watch", "perfume", "belt", "hat"]
+    category: Literal["shirt", "halfshirt", "polo", "tshirt", "turtleneck", "sweatshirt", "hoodie", "jacket",
+                      "quarterzip", "jeans", "chinos", "dresspants", "cargos", "pants", "shorts", "shoes",
+                      "watch", "perfume", "belt", "hat", "beanie"]
     color: str
     pattern: Literal["solid", "stripe", "check", "denim", "knit"]
     material: str
@@ -148,6 +149,8 @@ class Tags(BaseModel):
 STYLIST = """You are a personal menswear stylist with exacting taste. You dress one person using only the clothes in their wardrobe.
 
 Each item has an id, category, colour, pattern, material, warmth (1 light to 5 heavy) and formality (1 sporty to 5 dressy). For perfume, warmth means scent weight: 1 fresh, 5 rich.
+
+Categories: shirt is a full-sleeve shirt and halfshirt a half-sleeve one. jeans, chinos, dresspants, cargos and pants are all pants. Wear a turtleneck on its own or under a jacket.
 
 Every outfit needs an upper layer, one pair of pants or shorts, and one pair of shoes. Add a mid layer or a jacket when the feels-like temperature calls for it, keeping shirts and t-shirts underneath. Finish with a watch, belt, perfume or hat where they help. Use at most one item per category and only ids from the list.
 
@@ -212,6 +215,31 @@ def ask_claude(schema, content, system=None, effort="medium"):
 
 
 UPPER = {"shirt", "tshirt", "sweatshirt", "hoodie", "quarterzip"}
+# Categories that take the same place in an outfit, so only one of them is worn.
+SAME = {"halfshirt": "shirt", "polo": "shirt", "turtleneck": "shirt", "beanie": "hat",
+        **{c: "pants" for c in ("jeans", "chinos", "dresspants", "cargos", "shorts")}}
+
+
+def settle(item):
+    """Moves clothes saved before a category was split into the right new one. Items marked v2 are left alone."""
+    if item.get("v"):
+        return item
+    cat, kind = item.get("category"), item.get("kind")
+    words = f"{item.get('name', '')} {item.get('material', '')}".lower()
+    if cat in ("shirt", "tshirt", "sweatshirt", "quarterzip") and re.search(r"turtle|roll.?neck|polo.?neck", words):
+        cat = "turtleneck"
+    elif cat in ("shirt", "tshirt") and re.search(r"\bpolo\b", words):
+        cat = "polo"
+    elif cat == "shirt" and re.search(r"(half|short).?sleeve", words):
+        cat = "halfshirt"
+    elif cat == "pants":
+        cat = ("jeans" if item.get("pattern") == "denim" or re.search(r"jeans?\b|denim", words) else
+               "cargos" if "cargo" in words else
+               "chinos" if re.search(r"chino|khaki", words) else
+               "dresspants" if re.search(r"dress|suit|slacks|flannel|wool", words) or int(item.get("formality") or 0) >= 4 else cat)
+    elif cat == "hat" and (kind == "beanie" or "beanie" in words):
+        cat, kind = "beanie", ""
+    return {**item, "category": cat, "kind": kind, "v": 2}
 
 
 def wearable(look, items):
@@ -219,17 +247,18 @@ def wearable(look, items):
     seen, ids = set(), []
     for i in look.item_ids:
         cat = items.get(i, {}).get("category")
+        cat = SAME.get(cat, cat)
         if cat and cat not in seen:
             seen.add(cat)
             ids.append(i)
-    if not (seen & UPPER and seen & {"pants", "shorts"} and "shoes" in seen):
+    if not (seen & UPPER and "pants" in seen and "shoes" in seen):
         return None
     number = look.combination if look.combination in {p["n"] for p in combinations()} else None
     return {**look.model_dump(), "item_ids": ids, "combination": number}
 
 
 def closet(db):
-    items = {k: v for k, v in db["items"].items() if not v.get("laundry")}
+    items = {k: settle(v) for k, v in db["items"].items() if not v.get("laundry")}
     keys = ("id", "name", "category", "colorName", "color", "pattern", "material", "warmth",
             "formality", "waterproof", "fav")
     return items, [{k: i[k] for k in keys if i.get(k) not in (None, "", False)} for i in items.values()]
@@ -269,7 +298,7 @@ def ai_tag(body):
         {"type": "text", "text": "Catalogue the main garment or accessory in this photo for a wardrobe app. "
          "name: colour plus garment, under 40 characters. color: its dominant colour as #rrggbb. "
          "warmth: 1 light to 5 heavy winter (for perfume, 1 fresh to 5 rich). formality: 1 sporty to 5 dressy. "
-         "hat covers caps and beanies."}], effort="low").model_dump()
+         "shirt is full-sleeve, halfshirt half-sleeve; use pants only when no other pants category fits; hat covers caps and brimmed hats."}], effort="low").model_dump()
     for k in ("warmth", "formality"):
         tags[k] = max(1, min(5, tags[k]))
     if not re.fullmatch(r"#[0-9a-fA-F]{6}", tags["color"]):
@@ -411,6 +440,7 @@ class Handler(BaseHTTPRequestHandler):
             raise Problem(401, "Please sign in again.")
         if method == "GET" and path == "/api/state":
             db = STORE.load()
+            db["items"] = {k: settle(v) for k, v in db["items"].items()}
             return self.send(200, {**{t: list(db[t].values()) for t in TABLES}, "ai": signed_in(), "hosted": HOSTED})
         if method == "GET" and parts[0] == "images" and len(parts) == 2:
             raw = STORE.image(parts[1])

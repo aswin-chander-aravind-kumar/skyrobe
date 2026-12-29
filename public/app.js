@@ -149,19 +149,20 @@ function drawCollection() {
   const samples = S.items.filter(i => i.sample).length, n = c => S.items.filter(i => i.category === c).length;
   main.innerHTML = `<div class="top"><div><h1>My wardrobe</h1><p>${S.items.length} ${S.items.length === 1 ? 'piece' : 'pieces'}${S.items.some(i => i.laundry) ? `, ${S.items.filter(i => i.laundry).length} in the laundry` : ''}</p></div><div class="tools"><input id="q" type="search" placeholder="Search colour, material, name" aria-label="Search" value="${esc(S.q)}"><select id="sort" aria-label="Sort">${Object.entries(SORT).map(([k, [t]]) => `<option value="${k}" ${k === S.sort ? 'selected' : ''}>${t}</option>`).join('')}</select></div></div>
   ${samples ? `<div class="note"><span>${samples} sample pieces are here so you can try the app. Remove them once your own clothes are in.</span><button class="link" data-clear>Remove samples</button></div>` : ''}
-  <div class="tabs" role="group" aria-label="Category"><button data-cat="all" aria-pressed="${S.cat === 'all'}">All<small>${S.items.length}</small></button>${CATS.map(([k, t]) => `<button data-cat="${k}" aria-pressed="${S.cat === k}">${t}<small>${n(k)}</small></button>`).join('')}</div><div class="grid" id="cells">${cells()}</div>`;
+  <div class="tabs" role="group" aria-label="Category"><button data-cat="all" aria-pressed="${S.cat === 'all'}">All<small>${S.items.length}</small></button>${CATS.filter(([k]) => k !== 'pants' || n(k) || S.cat === k).map(([k, t]) => `<button data-cat="${k}" aria-pressed="${S.cat === k}">${t}<small>${n(k)}</small></button>`).join('')}</div><div class="grid" id="cells">${cells()}</div>`;
+  const row = $('.tabs'), on = row.querySelector('[aria-pressed=true]'); if (on) row.scrollLeft = on.offsetLeft - row.offsetLeft - (row.clientWidth - on.offsetWidth) / 2;
 }
 
 // ---------- add and edit ----------
 let queue = [], draft = null;
-const KINDS = { jacket: [['zip', 'Zip or casual'], ['coat', 'Overcoat or blazer'], ['puffer', 'Puffer']], shoes: [['sneaker', 'Sneakers'], ['boot', 'Boots'], ['loafer', 'Loafers or dress shoes']], hat: [['cap', 'Cap or hat'], ['beanie', 'Beanie']], watch: [['', 'Strap'], ['steel', 'Metal bracelet']] };
-const WARM = { shirt: 2, tshirt: 1, sweatshirt: 3, hoodie: 4, quarterzip: 3, jacket: 3, pants: 2, shorts: 1, shoes: 2, watch: 1, belt: 1, hat: 1, perfume: 3 }, FORM = { shirt: 4, tshirt: 2, sweatshirt: 2, hoodie: 1, quarterzip: 3, jacket: 3, pants: 3, shorts: 2, shoes: 2, watch: 3, belt: 3, hat: 1, perfume: 3 };
+const KINDS = { jacket: [['zip', 'Zip or casual'], ['coat', 'Overcoat or blazer'], ['puffer', 'Puffer']], shoes: [['sneaker', 'Sneakers'], ['boot', 'Boots'], ['loafer', 'Loafers or dress shoes']], hat: [['cap', 'Cap'], ['brim', 'Brimmed hat']], watch: [['', 'Strap'], ['steel', 'Metal bracelet']] };
+const WARM = { halfshirt: 1, polo: 1, turtleneck: 3, jeans: 3, chinos: 2, dresspants: 2, cargos: 3, beanie: 4, shirt: 2, tshirt: 1, sweatshirt: 3, hoodie: 4, quarterzip: 3, jacket: 3, pants: 2, shorts: 1, shoes: 2, watch: 1, belt: 1, hat: 1, perfume: 3 }, FORM = { halfshirt: 3, polo: 3, turtleneck: 4, jeans: 2, chinos: 3, dresspants: 5, cargos: 2, beanie: 1, shirt: 4, tshirt: 2, sweatshirt: 2, hoodie: 1, quarterzip: 3, jacket: 3, pants: 3, shorts: 2, shoes: 2, watch: 3, belt: 3, hat: 1, perfume: 3 };
 async function next() {
   const f = queue.shift(); if (!f) return;
   const src = await photo.load(f), c = photo.cut(src, 30), use = c || src;
   draft = { src, cut: c, useCut: !!c, tol: 30 };
   const cat = S.cat !== 'all' ? S.cat : 'shirt';
-  form({ id: id(), name: '', category: cat, color: photo.mainColour(use), pattern: 'solid', material: '', warmth: WARM[cat], formality: FORM[cat], created: Date.now(), wornBefore: 0 }, true);
+  form({ id: id(), name: '', category: cat, color: photo.mainColour(use), pattern: 'solid', material: '', warmth: WARM[cat], formality: FORM[cat], created: Date.now(), wornBefore: 0, v: 2 }, true);
   if (S.ai) tag(); 
 }
 async function tag() {
@@ -176,7 +177,7 @@ function form(i, isNew) {
   <form id="itemf" style="display:grid;gap:16px"><div class="big ${isNew ? 't' : ''}" id="prev">${isNew ? '' : pic(i)}</div>
   ${isNew && draft ? `<div class="two"><label class="ck"><input type="checkbox" id="cutc" ${draft.useCut ? 'checked' : ''}>Remove background</label><label>Strength<input type="range" id="tol" min="10" max="80" value="30"></label></div>` : ''}<p class="small soft" id="tagmsg"></p>
   <label>Name<input name="name" id="f-name" required maxlength="60" placeholder="Navy linen shirt" value="${esc(i.name)}"></label>
-  <div class="two"><label>Category<select name="category" id="f-cat">${opt(CATS.map(c => [c[0], c[1]]), i.category)}</select></label><label id="kindw">Type<select name="kind" id="f-kind"></select></label></div>
+  <div class="two"><label>Category<select name="category" id="f-cat">${[...new Set(CATS.map(c => c[3]))].map(g => `<optgroup label="${g}">${opt(CATS.filter(c => c[3] === g).map(c => [c[0], c[1]]), i.category)}</optgroup>`).join('')}</select></label><label id="kindw">Type<select name="kind" id="f-kind"></select></label></div>
   <div class="two"><label>Colour<span class="colr"><input type="color" name="color" id="f-color" value="${esc(i.color)}"><span id="cname">${nameOf(i.color)}</span></span></label><label>Pattern<select name="pattern" id="f-pat">${opt([['solid', 'Plain'], ['stripe', 'Striped'], ['check', 'Checked'], ['denim', 'Denim'], ['knit', 'Knit']], i.pattern)}</select></label></div>
   <div class="two"><label><span id="wl">Warmth</span><input type="range" name="warmth" id="f-warm" min="1" max="5" value="${+i.warmth}"><span class="ends" id="we"></span></label><label>Dressiness<input type="range" name="formality" id="f-form" min="1" max="5" value="${+i.formality}"><span class="ends"><span>Sporty</span><span>Formal</span></span></label></div>
   <div class="two"><label>Material<input name="material" id="f-mat" maxlength="40" placeholder="Linen" value="${esc(i.material)}"></label><label>Price<input name="price" id="f-price" type="number" min="0" step="0.01" inputmode="decimal" placeholder="Optional" value="${esc(i.price)}"></label></div>
