@@ -31,7 +31,7 @@ function board(ids, tap) {
   const up = all.filter(i => ['outer', 'mid', 'base'].includes(roleOf(i))), low = all.filter(i => ['bottom', 'shoes'].includes(roleOf(i))), ex = all.filter(i => !up.includes(i) && !low.includes(i));
   return `<div class="board"><div class="n${up.length}">${up.map(p).join('')}</div><div>${low.map(p).join('')}${ex.length ? `<div class="extras">${ex.map(p).join('')}</div>` : ''}</div></div>`;
 }
-const swatches = ids => { const seen = new Set(); return `<div class="sw">${ids.map(I).filter(i => i && !['perfume', 'watch'].includes(i.category)).filter(i => !seen.has(nameOf(i.color)) && seen.add(nameOf(i.color))).map(i => `<span><i class="dot" style="background:${esc(i.color)}"></i>${nameOf(i.color)}</span>`).join('')}</div>`; };
+const swatches = ids => { const seen = new Set(); return `<div class="sw">${ids.map(I).filter(i => i && !['perfume', 'watch', 'glasses'].includes(i.category)).filter(i => !seen.has(nameOf(i.color)) && seen.add(nameOf(i.color))).map(i => `<span><i class="dot" style="background:${esc(i.color)}"></i>${nameOf(i.color)}</span>`).join('')}</div>`; };
 function open(html) { sheet.innerHTML = `<div class="in">${html}</div>`; if (!sheet.open) sheet.showModal(); sheet.scrollTop = 0; }
 const close = () => sheet.close(), head = (t, s = '') => `<header><div><h2>${t}</h2>${s ? `<p class="soft small">${s}</p>` : ''}</div><button class="x" data-close aria-label="Close">×</button></header>`;
 sheet.addEventListener('click', e => { if (e.target === sheet || e.target.closest('[data-close]')) close(); });
@@ -67,7 +67,7 @@ async function saveVoice() {
 }
 function spoken(l, w, place) {
   const a = l.ids.map(I).filter(Boolean), nm = i => i.name.replace(/&/g, 'and').replace(/,.*/, '').toLowerCase(), and = x => x.length < 2 ? x.join('') : x.slice(0, -1).join(', ') + ' and ' + x.at(-1);
-  const of = (...r) => a.filter(i => r.includes(roleOf(i))).map(nm), top = of('outer', 'mid', 'base'), rest = of('watch', 'belt', 'hat'), scent = of('perfume');
+  const of = (...r) => a.filter(i => r.includes(roleOf(i))).map(nm), top = of('outer', 'mid', 'base'), rest = of('glasses', 'watch', 'belt', 'hat'), scent = of('perfume');
   return { wear: `in ${place}, wear your ${top.length > 1 ? `${top[0]} over the ${and(top.slice(1))}` : top[0]}, with the ${and(of('bottom', 'shoes'))}.${rest.length ? ` Add the ${and(rest)}.` : ''}${scent.length ? ` For scent, ${scent[0]}.` : ''}`, why: `${l.weather} ${l.colour}`.replace(/°/g, ' degrees') };
 }
 function drawToday() {
@@ -156,8 +156,8 @@ function drawCollection() {
 
 // ---------- add and edit ----------
 let queue = [], draft = null;
-const KINDS = { jacket: [['zip', 'Zip or casual'], ['coat', 'Overcoat or blazer'], ['puffer', 'Puffer']], shoes: [['sneaker', 'Sneakers'], ['boot', 'Boots'], ['loafer', 'Loafers or dress shoes']], hat: [['cap', 'Cap'], ['brim', 'Brimmed hat']], watch: [['', 'Strap'], ['steel', 'Metal bracelet']] };
-const WARM = { halfshirt: 1, polo: 1, turtleneck: 3, jeans: 3, chinos: 2, dresspants: 2, cargos: 3, beanie: 4, shirt: 2, tshirt: 1, sweatshirt: 3, hoodie: 4, quarterzip: 3, jacket: 3, pants: 2, shorts: 1, shoes: 2, watch: 1, belt: 1, hat: 1, perfume: 3 }, FORM = { halfshirt: 3, polo: 3, turtleneck: 4, jeans: 2, chinos: 3, dresspants: 5, cargos: 2, beanie: 1, shirt: 4, tshirt: 2, sweatshirt: 2, hoodie: 1, quarterzip: 3, jacket: 3, pants: 3, shorts: 2, shoes: 2, watch: 3, belt: 3, hat: 1, perfume: 3 };
+const KINDS = { jacket: [['zip', 'Zip or casual'], ['coat', 'Overcoat or blazer'], ['puffer', 'Puffer']], shoes: [['sneaker', 'Sneakers'], ['boot', 'Boots'], ['loafer', 'Loafers or dress shoes']], hat: [['cap', 'Cap'], ['brim', 'Brimmed hat']], glasses: [['', 'Everyday glasses'], ['sun', 'Sunglasses']], watch: [['', 'Strap'], ['steel', 'Metal bracelet']] };
+const WARM = { glasses: 1, halfshirt: 1, polo: 1, turtleneck: 3, jeans: 3, chinos: 2, dresspants: 2, cargos: 3, beanie: 4, shirt: 2, tshirt: 1, sweatshirt: 3, hoodie: 4, quarterzip: 3, jacket: 3, pants: 2, shorts: 1, shoes: 2, watch: 1, belt: 1, hat: 1, perfume: 3 }, FORM = { glasses: 3, halfshirt: 3, polo: 3, turtleneck: 4, jeans: 2, chinos: 3, dresspants: 5, cargos: 2, beanie: 1, shirt: 4, tshirt: 2, sweatshirt: 2, hoodie: 1, quarterzip: 3, jacket: 3, pants: 3, shorts: 2, shoes: 2, watch: 3, belt: 3, hat: 1, perfume: 3 };
 async function next() {
   const f = queue.shift(); if (!f) return;
   const src = await photo.load(f), c = photo.cut(src, 30), use = c || src;

@@ -5,11 +5,11 @@ export const CATS = [
   ['shirt', 'Full-sleeve shirts', 'shirt', 'Tops'], ['halfshirt', 'Half-sleeve shirts', 'half-sleeve shirt', 'Tops'], ['polo', 'Polo shirts', 'polo', 'Tops'], ['tshirt', 'T-shirts', 'T-shirt', 'Tops'], ['turtleneck', 'Turtlenecks', 'turtleneck', 'Tops'],
   ['quarterzip', 'Quarter zips', 'quarter zip', 'Tops'], ['sweatshirt', 'Sweatshirts', 'sweatshirt', 'Tops'], ['hoodie', 'Hoodies', 'hoodie', 'Tops'], ['jacket', 'Jackets', 'jacket', 'Tops'],
   ['jeans', 'Jeans', 'jeans', 'Pants'], ['chinos', 'Chinos', 'chinos', 'Pants'], ['dresspants', 'Dress pants', 'dress pants', 'Pants'], ['cargos', 'Cargos', 'cargos', 'Pants'], ['pants', 'Other pants', 'pants', 'Pants'], ['shorts', 'Shorts', 'shorts', 'Pants'],
-  ['shoes', 'Shoes', 'shoes', 'Finishing'], ['watch', 'Watches', 'watch', 'Finishing'], ['belt', 'Belts', 'belt', 'Finishing'], ['hat', 'Hats', 'hat', 'Finishing'], ['beanie', 'Beanies', 'beanie', 'Finishing'], ['perfume', 'Perfume', 'perfume', 'Finishing']];
+  ['shoes', 'Shoes', 'shoes', 'Finishing'], ['glasses', 'Glasses', 'glasses', 'Finishing'], ['watch', 'Watches', 'watch', 'Finishing'], ['belt', 'Belts', 'belt', 'Finishing'], ['hat', 'Hats', 'hat', 'Finishing'], ['beanie', 'Beanies', 'beanie', 'Finishing'], ['perfume', 'Perfume', 'perfume', 'Finishing']];
 export const OCC = { everyday: ['Everyday', 3.2], work: ['Work', 3.8], evening: ['Evening', 4], active: ['Active', 1.2] };
 const ROLE = { shirt: 'base', halfshirt: 'base', polo: 'base', turtleneck: 'base', tshirt: 'base', sweatshirt: 'mid', hoodie: 'mid', quarterzip: 'mid', jacket: 'outer', jeans: 'bottom', chinos: 'bottom', dresspants: 'bottom', cargos: 'bottom', pants: 'bottom', shorts: 'bottom', beanie: 'hat' };
 export const roleOf = i => ROLE[i.category] || i.category;
-export const ORDER = ['outer', 'mid', 'base', 'bottom', 'shoes', 'watch', 'belt', 'hat', 'perfume'];
+export const ORDER = ['outer', 'mid', 'base', 'bottom', 'shoes', 'glasses', 'watch', 'belt', 'hat', 'perfume'];
 const NEED = [[-12, 13], [-4, 11.5], [2, 10], [7, 8.3], [12, 6.2], [17, 4], [21, 2.4], [25, 1.3], [30, 1]];
 const need = t => { if (t <= NEED[0][0]) return NEED[0][1]; for (let i = 1; i < NEED.length; i++) if (t <= NEED[i][0]) { const [a, x] = NEED[i - 1], [b, y] = NEED[i]; return x + (y - x) * (t - a) / (b - a); } return 1; };
 const wetDay = w => w.rain >= 45 || ['rain', 'storm', 'snow'].includes(w.dayKind);
@@ -119,6 +119,9 @@ export function plan(items, w, o = {}) {
 function finish(v, ok, w, f, O, must) {
   const out = [...v], shoes = v.find(x => x.category === 'shoes'), bot = v.find(x => roleOf(x) === 'bottom'), dress = sum(v, x => +x.formality) / v.length;
   const best = (cat, fn, min = -9) => { if (must?.category === cat) return out.push(must); const r = ok.filter(i => i.category === cat).map(i => [fn(i) + O(i) * .6, i]).sort((a, b) => b[0] - a[0])[0]; if (r && r[0] > min) out.push(r[1]); };
+  // sunglasses for bright, dry days; everyday glasses otherwise, in frames that suit the dress code and leather
+  const bright = w.uv >= 3 && ['clear', 'partly'].includes(w.dayKind) && !wetDay(w) && f < 4, leather = shoes || bot;
+  best('glasses', i => (i.kind === 'sun' ? (bright ? 3 : -99) : 0) - Math.abs(i.formality - f) * .4 - Math.abs(tone(i).l - tone(leather).l), -20);
   best('watch', i => -Math.abs(i.formality - (f >= 3.8 ? 4.6 : (dress + f) / 2)));
   if (bot.category !== 'shorts' && bot.formality >= 2 && f > 1.5) best('belt', i => !shoes ? 0 : (gap(tone(i).h, tone(shoes).h) < 40 && Math.abs(tone(i).l - tone(shoes).l) < .16 ? 2 : -Math.abs(tone(i).l - tone(shoes).l)) + (nameOf(i.color) === nameOf(shoes.color) ? 1 : 0));
   const near = i => Math.min(...v.map(x => Math.abs(tone(x).l - tone(i).l)));
@@ -134,7 +137,7 @@ export const sortLook = a => [...a].sort((x, y) => ORDER.indexOf(roleOf(x)) - OR
 // ---- words ----
 export const fmt = { unit: 'C', t(c) { return Math.round(this.unit === 'F' ? c * 9 / 5 + 32 : c) + '°'; } };
 const cap = s => s[0].toUpperCase() + s.slice(1);
-const noun = i => i.kind === 'coat' ? 'overcoat' : i.kind === 'puffer' ? 'puffer' : i.kind === 'beanie' ? 'beanie' : i.kind === 'cap' ? 'cap' : i.kind === 'boot' ? 'boots' : i.kind === 'loafer' ? 'loafers' : i.kind === 'sneaker' ? 'sneakers' : CATS.find(c => c[0] === i.category)[2];
+const noun = i => i.kind === 'sun' ? 'sunglasses' : i.kind === 'coat' ? 'overcoat' : i.kind === 'puffer' ? 'puffer' : i.kind === 'beanie' ? 'beanie' : i.kind === 'cap' ? 'cap' : i.kind === 'boot' ? 'boots' : i.kind === 'loafer' ? 'loafers' : i.kind === 'sneaker' ? 'sneakers' : CATS.find(c => c[0] === i.category)[2];
 export const say = i => `${nameOf(i.color)} ${noun(i)}`;
 const list = a => a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' and ' + a.at(-1);
 const hour = h => h === 0 ? 'midnight' : h === 12 ? 'noon' : h < 12 ? h + ' am' : h - 12 + ' pm';
