@@ -99,6 +99,7 @@ button.piece:hover{background:var(--tile2)}
 #bags{flex-wrap:wrap;overflow:visible}.bagrow{margin:0 0 22px;display:grid;gap:8px}
 .dayc{background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:16px;display:flex;flex-direction:column}
 .dayc header{display:flex;justify-content:space-between;gap:10px;margin-bottom:4px}.dayc .t{text-align:right;font-weight:600}
+.dayc .pieces{grid-template-columns:1fr;gap:8px;margin-bottom:16px}.daywhy h3{font-size:15px}.fit small{display:block;font-weight:400;color:var(--ink);opacity:.75}.over{opacity:.5}.over button{cursor:not-allowed}
 .dayc .board{margin:10px 0 12px}.dayc p{font-size:15px;margin-bottom:10px}.dayc footer{display:flex;gap:10px;margin-top:auto}.dayc select{flex:1}
 .pack{background:var(--ink);color:#fff;border-radius:6px;padding:24px;margin:30px 0}
 .pack ul{list-style:none;padding:0;margin:16px 0 0;columns:3 230px;column-gap:28px}.pack li{break-inside:avoid;border-bottom:1px solid #3c4047}

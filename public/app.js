@@ -145,32 +145,49 @@ function cityPicker(inp, box, done) {
 // Change one piece: choose a replacement, see the whole outfit and what it does, then keep it or not.
 let swapN = 0;
 const swapped = (L, k, to) => sortLook(L.ids.filter(x => x !== k).concat(to || []).map(I).filter(Boolean));
-function swapSheet(k) {
+// Where the outfit being changed lives: today's, or one day of a trip.
+const todayLook = () => ({
+  L: S.looks[S.pick], w: S.w, occ: S.occ, by: S.by,
+  keep(look) { S.looks[S.pick] = look; S.by = look.by || 'mac'; mem.set('mine', !S.sky && look.orig ? { date: S.w.date, occ: S.occ, ids: look.ids } : null); drawToday(); },
+});
+const tripLook = (t, n) => {
+  const cap = BAGS[t.bag]?.[1] ?? Infinity, rest = t.looks.filter((l, i) => l && i !== n), others = new Set(rest.flatMap(l => l.ids).filter(I)), size = ids => new Set([...others, ...ids]).size;
+  return {
+    L: t.looks[n], w: t.days[n], occ: t.occs[n], by: t.by, trip: true, cap, others, size, bag: BAGS[t.bag]?.[0].toLowerCase(),
+    over: ids => size(ids) > cap && size(ids) > size(t.looks[n].ids),
+    async keep(look) {
+      const next = { ...t, looks: t.looks.map((l, i) => i === n ? look : l) }, ids = new Set(next.looks.flatMap(l => l?.ids || []));
+      next.packed = t.packed.filter(k => k.startsWith('x-') || ids.has(k)); await saveTrip(next); const y = scrollY; drawTrip(next); scrollTo(0, y);
+    },
+  };
+};
+function swapSheet(k, at = todayLook()) {
   swapN++;
-  const old = I(k), L = S.looks[S.pick], r = roleOf(old), was = fit(L.ids.map(I).filter(Boolean), S.w, S.occ);
-  const pool = S.items.filter(i => !i.laundry && !L.ids.includes(i.id) && roleOf(i) === r).map(i => [fit(swapped(L, k, i.id), S.w, S.occ) - was, i]).sort((a, b) => b[0] - a[0]);
+  const { L, w, occ } = at, old = I(k), r = roleOf(old), was = fit(L.ids.map(I).filter(Boolean), w, occ);
+  const pool = S.items.filter(i => !i.laundry && !L.ids.includes(i.id) && roleOf(i) === r).map(i => [fit(swapped(L, k, i.id), w, occ) - was, i, !!at.over?.(swapped(L, k, i.id).map(x => x.id))]).sort((a, b) => a[2] - b[2] || b[0] - a[0]), full = pool.filter(x => x[2]).length;
   const canDrop = !['bottom', 'shoes'].includes(r) && swapped(L, k).some(i => ['base', 'mid'].includes(roleOf(i)));
-  open(`${head('Change the ' + esc(say(old)), `You have ${pool.length || 'no'} other${pool.length === 1 ? ' piece' : ' pieces'} that could take the place of ${esc(old.name)}.`)}<div class="grid swaps">${pool.map(([g, i], n) => `<div>${card(i, 'data-to')}<span class="fit">${i.special && S.occ !== 'special' ? 'Special occasions only' : !n && g > -3 ? 'Best match' : g > -1 ? 'Good match' : g > -3 ? 'Works' : 'Weaker match'}</span></div>`).join('')}</div><div class="acts">${canDrop ? '<button class="btn alt" data-to="">Leave it out</button>' : ''}<button class="btn alt" data-around="${old.id}">Build an outfit around it</button></div>`);
+  open(`${head('Change the ' + esc(say(old)), `You have ${pool.length || 'no'} other${pool.length === 1 ? ' piece' : ' pieces'} that could take the place of ${esc(old.name)}.`)}${full ? `<p class="small" style="margin-bottom:14px">Your ${at.bag} is full at ${at.cap} pieces, so ${full === pool.length ? 'none of these fit' : 'some of these do not fit'}. Leave out a piece on another day or choose larger luggage to use them.</p>` : ''}<div class="grid swaps">${pool.map(([g, i, over], n) => `<div${over ? ' class="over"' : ''}>${card(i, 'data-to')}<span class="fit">${over ? 'Over the bag limit' : i.special && occ !== 'special' ? 'Special occasions only' : !n && g > -3 ? 'Best match' : g > -1 ? 'Good match' : g > -3 ? 'Works' : 'Weaker match'}${at.trip && !over ? `<small>${at.others.has(i.id) ? 'Already packed' : 'New to your bag'}</small>` : ''}</span></div>`).join('')}</div><div class="acts">${canDrop ? '<button class="btn alt" data-to="">Leave it out</button>' : ''}${at.trip ? '' : `<button class="btn alt" data-around="${old.id}">Build an outfit around it</button>`}</div>`);
+  sheet.querySelectorAll('.over button').forEach(b => b.disabled = true);
   sheet.scrollTop = 0;
-  sheet.querySelectorAll('[data-to]').forEach(b => b.onclick = () => previewSwap(k, b.dataset.to));
+  sheet.querySelectorAll('[data-to]').forEach(b => b.onclick = () => previewSwap(k, b.dataset.to, at));
 }
-function previewSwap(k, to) {
-  const L = S.looks[S.pick], old = I(k), now = to ? I(to) : null, before = L.ids.map(I).filter(Boolean), after = swapped(L, k, to), ids = after.map(i => i.id), c = compare(before, after, old, now, S.w, S.occ), n = ++swapN;
+function previewSwap(k, to, at) {
+  const { L, w, occ } = at, old = I(k), now = to ? I(to) : null, before = L.ids.map(I).filter(Boolean), after = swapped(L, k, to), ids = after.map(i => i.id), c = compare(before, after, old, now, w, occ), n = ++swapN, a = at.trip && at.size(L.ids), b = at.trip && at.size(ids);
   open(`${head('How it would look', now ? `${esc(now.name)} instead of ${esc(old.name)}` : `Without ${esc(old.name)}`)}${board(ids)}
-  <div class="why" id="cmp" aria-live="polite"><div><h3>What changes</h3><p data-c>${esc(c.change)}</p></div><div><h3>The whole outfit</h3><p data-o>${esc(c.overall)}</p></div><p class="verdict">${esc(c.verdict)}</p></div>
+  <div class="why" id="cmp" aria-live="polite"><div><h3>What changes</h3><p data-c>${esc(c.change)}</p></div><div><h3>The whole outfit</h3><p data-o>${esc(c.overall)}</p></div><p class="verdict">${esc(c.verdict)}</p>${at.trip ? `<p>${a === b ? `You still pack ${b} pieces for the trip` : `You would pack ${b} pieces for the trip instead of ${a}`}${at.cap < Infinity ? `, of the ${at.cap} your ${at.bag} holds` : ''}.</p>` : ''}</div>
   ${S.ai ? '<p class="small soft" id="cmpby" style="margin:-6px 0 14px">Claude is looking at the change</p>' : ''}
   <div class="acts"><button class="btn" id="keep">Use this outfit</button><button class="btn alt" id="other">Try another</button><button class="btn alt" data-close>Keep the original</button></div>`);
   sheet.scrollTop = 0;
   if (to) sheet.querySelectorAll('.board .piece')[ids.indexOf(to)]?.classList.add('new');
-  $('#other').onclick = () => swapSheet(k);
-  $('#keep').onclick = () => {
-    const orig = L.orig || { ...L, by: S.by }; S.looks[S.pick] = { ids, ...explain(after, S.w, S.occ), orig }; S.by = 'mac';
-    if (!S.sky) mem.set('mine', { date: S.w.date, occ: S.occ, ids }); close(); drawToday(); toast('Outfit changed');
-  };
+  $('#other').onclick = () => swapSheet(k, at);
+  $('#keep').onclick = safe(async e => {
+    e.target.disabled = true; try { await at.keep({ ids, ...explain(after, w, occ), orig: L.orig || { ...L, by: at.by } }); } catch (x) { e.target.disabled = false; throw x; }
+    close(); toast('Outfit changed');
+  });
   if (!S.ai) return;
-  const key = [L.ids.join(), ids.join(), S.occ, S.w.date].join('|'), put = x => { if (n !== swapN || !sheet.open || !$('#cmp')) return; $('[data-c]', sheet).textContent = x.change; $('[data-o]', sheet).textContent = x.overall; $('.verdict', sheet).hidden = true; $('#cmpby').textContent = 'Described by Claude.'; };
+  const key = [L.ids.join(), ids.join(), occ, w.date].join('|'), put = x => { if (n !== swapN || !sheet.open || !$('#cmp')) return; $('[data-c]', sheet).textContent = x.change; $('[data-o]', sheet).textContent = x.overall; $('.verdict', sheet).hidden = true; $('#cmpby').textContent = 'Described by Claude.'; };
   if (told.has(key)) return put(told.get(key));
-  api('ai/swap', 'POST', { weather: brief(S.w), occasion: S.occ, before: L.ids, after: ids }).then(x => { told.set(key, x); put(x); }).catch(e => { console.warn(e.message); if (n === swapN && $('#cmpby')) $('#cmpby').textContent = 'Claude could not answer, so this is the built-in description.'; });
+  api('ai/swap', 'POST', { weather: brief(w), occasion: occ, before: L.ids, after: ids }).then(x => { told.set(key, x); put(x); }).catch(e => { console.warn(e.message); if (n === swapN && $('#cmpby')) $('#cmpby').textContent = 'Claude could not answer, so this is the built-in description.'; });
 }
 const told = new Map();
 // Puts back an outfit changed earlier today, so a refresh does not lose it.
@@ -285,7 +302,7 @@ function drawTrip(t) {
   const li = (k, name, c) => `<li><label><input type="checkbox" data-pack="${esc(k)}" ${t.packed.includes(k) ? 'checked' : ''}>${esc(name)}<small>${c}</small></label></li>`;
   main.innerHTML = `<button class="link" data-back>All trips</button><h1>${esc(t.place.name)}, ${n} ${n === 1 ? 'day' : 'days'}</h1><p class="soft" style="margin:10px 0 24px;max-width:64ch">${nice(t.from)} to ${nice(t.to)}. Between ${fmt.t(los)} and ${fmt.t(his)}, with ${wet ? wet + (wet === 1 ? ' wet day' : ' wet days') : 'mostly dry weather'}. ${typ ? `${typ === n ? 'These dates are' : typ + ' of these days are'} too far ahead for a forecast, so ${typ === n ? 'this is' : 'they use'} the average of the same dates in the last three years.` : 'Based on the live forecast when you planned it.'} ${t.by === 'claude' ? 'Styled by Claude.' : ''}</p>
   <div class="bagrow"><h3>Luggage</h3>${bagChips(t.bag)}<p class="soft small">${t.bag ? 'Choosing another size plans every day again.' : 'Choose a size to plan this trip within its limit.'}</p></div>
-  <div class="days">${t.days.map((d, i) => { const l = t.looks[i]; return `<article class="dayc"><header><div><h3>${nice(d.date, { weekday: 'long' })}</h3><span class="soft small">${nice(d.date, { day: 'numeric', month: 'long' })}</span></div><div class="t">${fmt.t(d.hi)} / ${fmt.t(d.lo)}<div class="soft small" style="font-weight:400">${d.source === 'typical' ? 'Typically ' + d.rain + '% rain' : esc(d.words) + ', ' + d.rain + '% rain'}</div></div></header>${l ? board(l.ids) + `<h3>${esc(l.title)}</h3><p>${esc(l.weather)}</p>` : '<p>Not enough clean clothes for this day.</p>'}<footer><select data-docc="${i}" aria-label="Plan for ${nice(d.date)}">${Object.entries(PURP).map(([k, v]) => `<option value="${k}" ${k === t.occs[i] ? 'selected' : ''}>${v}</option>`).join('')}</select><button class="btn alt" data-dsh="${i}">Shuffle</button></footer></article>`; }).join('')}</div>
+  <div class="days">${t.days.map((d, i) => { const l = t.looks[i]; return `<article class="dayc" data-tday="${i}"><header><div><h3>${nice(d.date, { weekday: 'long' })}</h3><span class="soft small">${nice(d.date, { day: 'numeric', month: 'long' })}</span></div><div class="t">${fmt.t(d.hi)} / ${fmt.t(d.lo)}<div class="soft small" style="font-weight:400">${d.source === 'typical' ? 'Typically ' + d.rain + '% rain' : esc(d.words) + ', ' + d.rain + '% rain'}</div></div></header>${l ? board(l.ids, true) + `<h3>${esc(l.title)}</h3>${l.orig ? '<p class="small soft">You changed this outfit. <button class="link" data-undo>Go back to the original</button></p>' : ''}${listed(l.ids, true)}<div class="daywhy"><h3>Why it suits the weather</h3><p>${esc(l.weather)}</p>${l.colour ? `<h3>Why the colours work</h3><p>${esc(l.colour)}</p>` : ''}</div>` : '<p>Not enough clean clothes for this day.</p>'}<footer><select data-docc="${i}" aria-label="Plan for ${nice(d.date)}">${Object.entries(PURP).map(([k, v]) => `<option value="${k}" ${k === t.occs[i] ? 'selected' : ''}>${v}</option>`).join('')}</select><button class="btn alt" data-dsh="${i}">Shuffle</button></footer></article>`; }).join('')}</div>
   <section class="pack"><h2>Pack ${pieces.length} pieces</h2><p>${!t.bag ? '' : BAGS[t.bag][1] === Infinity ? 'Your checked bag has no limit. ' : pieces.length > BAGS[t.bag][1] ? `That is over the ${BAGS[t.bag][1]} a ${BAGS[t.bag][0].toLowerCase()} holds. ` : `A ${BAGS[t.bag][0].toLowerCase()} holds up to ${BAGS[t.bag][1]}, not counting underwear, socks and other basics. `}They make ${t.looks.filter(Boolean).length} outfits. Wear the bulkiest pieces on the journey.</p><ul>${pieces.map(i => li(i.id, i.name, use[i.id] + (use[i.id] === 1 ? ' day' : ' days'))).join('')}${ess.map(([a, c]) => li('x-' + a, a, 'Bring ' + c)).join('')}</ul></section>
   <button class="btn bad" data-deltrip>Delete this trip</button>`;
   const again = () => { const y = scrollY; drawTrip(t); scrollTo(0, y); };
@@ -308,6 +325,7 @@ async function backup() {
 }
 
 // ---------- events ----------
+const here = b => { const c = b.closest('[data-tday]'); return c ? tripLook(S.trips.find(t => t.id === S.trip), +c.dataset.tday) : todayLook(); };
 const confirmSheet = (title, text, label, fn) => { open(`${head(title)}<p>${text}</p><div class="acts"><button class="btn" id="yes">${label}</button><button class="btn alt" data-close>Keep</button></div>`); $('#yes').onclick = safe(async () => { await fn(); close(); draw(); }); };
 document.addEventListener('click', safe(async e => {
   const b = e.target.closest('button'); if (!b) return; const d = b.dataset, has = k => k in d;
@@ -320,8 +338,12 @@ document.addEventListener('click', safe(async e => {
   else if (has('shuffle')) { const was = S.looks[S.pick].ids.join(); shuffle(); restyle(); if (S.looks[0]?.ids.join() === was && S.looks[1]) S.looks.push(S.looks.shift()); drawToday(); }
   else if (has('free')) { S.must = null; S.past = []; restyle(); drawToday(); }
   else if (has('pick')) { S.pick = +d.pick; drawToday(); $('.panel').scrollIntoView({ block: 'nearest' }); }
-  else if (has('swap')) swapSheet(d.swap);
-  else if (has('undo')) { const o = S.looks[S.pick].orig; S.by = o.by; S.looks[S.pick] = o; mem.set('mine', null); drawToday(); toast('Back to the original outfit'); }
+  else if (has('swap')) swapSheet(d.swap, here(b));
+  else if (has('undo')) {
+    const at = here(b), o = at.L.orig;
+    if (at.over?.(o.ids)) return toast(`The original no longer fits your ${at.bag}.`);
+    await at.keep(o); toast('Back to the original outfit');
+  }
   else if (has('around')) { const i = I(d.around); if (i.laundry) return toast('That piece is in the laundry.'); if (!S.live) return toast('Waiting for the weather. Try again in a moment.'); S.must = i; S.past = []; restyle(); close(); if (route() === 'today') drawToday(); else location.hash = 'today'; scrollTo(0, 0); }
   else if (has('wear')) { const w = { id: today(), date: today(), items: S.looks[S.pick].ids }; await api('wears/' + w.id, 'PUT', w); S.wears = S.wears.filter(x => x.id !== w.id).concat(w); drawToday(); toast('Logged. Tomorrow will avoid repeating these.'); }
   else if (has('cat')) { S.cat = d.cat; $('.tabs').querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x === b)); $('#cells').innerHTML = cells(); b.scrollIntoView({ inline: 'center', block: 'nearest' }); }
