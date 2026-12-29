@@ -3,7 +3,7 @@ import { hex } from './color.js';
 export async function load(file) {
   const url = URL.createObjectURL(file), im = new Image(); im.src = url;
   try { await im.decode(); } catch { throw Error(/heic|heif/i.test(file.name + file.type) ? 'This browser cannot open HEIC photos. Open the app in Safari, or save the photo as JPEG.' : 'That file could not be opened as a photo.'); } finally { URL.revokeObjectURL(url); }
-  const k = Math.min(1, 900 / Math.max(im.width, im.height)), c = document.createElement('canvas'); c.width = Math.round(im.width * k); c.height = Math.round(im.height * k);
+  const k = Math.min(1, 1400 / Math.max(im.width, im.height)), c = document.createElement('canvas'); c.width = Math.round(im.width * k); c.height = Math.round(im.height * k);
   const g = c.getContext('2d', { willReadFrequently: true }); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(im, 0, 0, c.width, c.height); return c;
 }
 // Flood-fills inward from the photo's edges while neighbouring pixels stay close to the background.
@@ -26,4 +26,7 @@ export function mainColour(c) {
   for (let y = h * .2 | 0; y < h * .85; y += 3) for (let x = w * .25 | 0; x < w * .75; x += 3) { const i = (y * w + x) * 4; if (p[i + 3] < 200) continue; const k = [p[i] >> 5, p[i + 1] >> 5, p[i + 2] >> 5].join(), b = bins[k] ||= [0, 0, 0, 0]; b[0]++; b[1] += p[i]; b[2] += p[i + 1]; b[3] += p[i + 2]; }
   const b = Object.values(bins).sort((a, b) => b[0] - a[0])[0]; return b ? hex([b[1] / b[0], b[2] / b[0], b[3] / b[0]]) : '#888888';
 }
-export const toUrl = c => { const u = c.toDataURL('image/webp', .9); return u.startsWith('data:image/webp') ? u : c.toDataURL('image/png'); };
+export const toUrl = c => { const u = c.toDataURL('image/webp', .9); if (u.startsWith('data:image/webp')) return u;
+  let p = c.toDataURL('image/png'); // browsers without WebP: shrink until the upload is small enough for the host
+  for (let k = .8; p.length > 3e6 && k > .2; k *= .8) { const s = document.createElement('canvas'); s.width = c.width * k | 0; s.height = c.height * k | 0; const g = s.getContext('2d'); g.imageSmoothingQuality = 'high'; g.drawImage(c, 0, 0, s.width, s.height); p = s.toDataURL('image/png'); }
+  return p; };

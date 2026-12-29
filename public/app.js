@@ -3,7 +3,7 @@ import { nameOf } from './color.js';
 import { setSky, runSky } from './sky.js';
 import { SEASONS, seasonFor, setSeason, runSeason } from './season.js';
 import * as wx from './weather.js';
-import { PLATES, CATS, OCC, roleOf, sortLook, plan, planTrip, explain, occasionFrom, fmt, say } from './stylist.js';
+import { PLATES, CATS, OCC, roleOf, sortLook, plan, planTrip, explain, occasionFrom, fmt, say, called } from './stylist.js';
 import * as photo from './cutout.js';
 import { zip } from './zip.js';
 
@@ -31,6 +31,7 @@ function board(ids, tap) {
   const up = all.filter(i => ['outer', 'mid', 'base'].includes(roleOf(i))), low = all.filter(i => ['bottom', 'shoes'].includes(roleOf(i))), ex = all.filter(i => !up.includes(i) && !low.includes(i));
   return `<div class="board"><div class="n${up.length}">${up.map(p).join('')}</div><div>${low.map(p).join('')}${ex.length ? `<div class="extras">${ex.map(p).join('')}</div>` : ''}</div></div>`;
 }
+const listed = ids => `<ul class="pieces">${ids.map(I).filter(Boolean).map(i => `<li><i class="dot" style="background:${esc(i.color)}"></i><span><b>${esc(i.name)}</b>${i.category === 'perfume' ? 'perfume' : esc(say(i))}</span></li>`).join('')}</ul>`;
 const swatches = ids => { const seen = new Set(); return `<div class="sw">${ids.map(I).filter(i => i && !['perfume', 'watch', 'glasses'].includes(i.category)).filter(i => !seen.has(nameOf(i.color)) && seen.add(nameOf(i.color))).map(i => `<span><i class="dot" style="background:${esc(i.color)}"></i>${nameOf(i.color)}</span>`).join('')}</div>`; };
 function open(html) { sheet.innerHTML = `<div class="in">${html}</div>`; if (!sheet.open) sheet.showModal(); sheet.scrollTop = 0; }
 const close = () => sheet.close(), head = (t, s = '') => `<header><div><h2>${t}</h2>${s ? `<p class="soft small">${s}</p>` : ''}</div><button class="x" data-close aria-label="Close">×</button></header>`;
@@ -47,7 +48,7 @@ const plate = n => { const p = PLATES.find(x => x.n === n); return p ? `<figure 
 const fromAI = l => { const all = l.item_ids.map(I).filter(Boolean); return { ids: sortLook(all).map(i => i.id), title: l.title, weather: l.weather_reason, colour: l.colour_reason, book: l.combination }; };
 async function askClaude(force) {
   if (!S.ai || S.sky || S.must || !S.w || S.missing.length) return;
-  const key = [S.w.date, S.occ, S.place.name, S.note, S.items.filter(i => !i.laundry).length].join('|'), old = mem.get('ai');
+  const key = [S.w.date, S.occ, S.place.name, S.note, S.items.filter(i => !i.laundry).length, S.items.filter(i => i.special).length, 'v2'].join('|'), old = mem.get('ai');
   const use = looks => { S.looks = looks.map(fromAI); S.pick = 0; S.by = 'claude'; };
   if (!force && old?.key === key && old.looks.every(l => l.item_ids.every(I))) return use(old.looks);
   S.busy = true; S.msg = ''; drawToday();
@@ -62,13 +63,13 @@ function voiceSoon() { clearTimeout(voiceT); if (S.hosted && S.w && !S.sky && S.
 async function saveVoice() {
   const first = S.w.date, look = S.looks[S.pick], key = [first, S.occ, S.place.lat, S.place.lon, fmt.unit, look.ids, S.items.map(i => i.id + i.name + i.color + !!i.laundry)].join(); if (key === voiceWas) return;
   const after = await wx.forTrip(S.place, wx.addDays(first, 1), wx.addDays(first, 6)), days = [], used = recent(), all = [[S.w, look], ...after.map(w => [w, null])];
-  all.forEach(([w, l], n) => { l ||= plan(S.items, w, { occasion: S.occ, seed: w.date + '0', recent: used, count: 1 }).looks[0]; if (!l) return; days.push({ date: w.date, ...spoken(l, w, S.place.name) }); for (const k in used) used[k]++; l.ids.forEach(i => used[i] = 1); });
+  all.forEach(([w, l], n) => { l ||= plan(S.items, w, { occasion: S.occ === 'special' ? 'everyday' : S.occ, seed: w.date + '0', recent: used, count: 1 }).looks[0]; if (!l) return; days.push({ date: w.date, ...spoken(l, w, S.place.name) }); for (const k in used) used[k]++; l.ids.forEach(i => used[i] = 1); });
   await api('plans/week', 'PUT', { saved: today(), zone: Intl.DateTimeFormat().resolvedOptions().timeZone, days }); voiceWas = key;
 }
 function spoken(l, w, place) {
-  const a = l.ids.map(I).filter(Boolean), nm = i => i.name.replace(/&/g, 'and').replace(/,.*/, '').toLowerCase(), and = x => x.length < 2 ? x.join('') : x.slice(0, -1).join(', ') + ' and ' + x.at(-1);
+  const a = l.ids.map(I).filter(Boolean), nm = i => called(i).replace(/&/g, 'and').replace(/,/g, ''), and = x => x.length < 2 ? x.join('') : x.slice(0, -1).join(', ') + ' and ' + x.at(-1);
   const of = (...r) => a.filter(i => r.includes(roleOf(i))).map(nm), top = of('outer', 'mid', 'base'), rest = of('glasses', 'watch', 'belt', 'hat'), scent = of('perfume');
-  return { wear: `in ${place}, wear your ${top.length > 1 ? `${top[0]} over the ${and(top.slice(1))}` : top[0]}, with the ${and(of('bottom', 'shoes'))}.${rest.length ? ` Add the ${and(rest)}.` : ''}${scent.length ? ` For scent, ${scent[0]}.` : ''}`, why: `${l.weather} ${l.colour}`.replace(/°/g, ' degrees') };
+  return { wear: `in ${place}, the outfit is ${l.title}. Wear your ${top.length > 1 ? `${top[0]} over the ${and(top.slice(1))}` : top[0]}, with the ${and(of('bottom', 'shoes'))}.${rest.length ? ` Add the ${and(rest)}.` : ''}${scent.length ? ` For scent, ${scent[0]}.` : ''}`, why: `${l.weather} ${l.colour}`.replace(/°/g, ' degrees') };
 }
 function drawToday() {
   voiceSoon();
@@ -84,12 +85,13 @@ function drawToday() {
     <div class="ask"><form id="askf"><input id="note" maxlength="300" autocomplete="off" aria-label="Tell the stylist your plans" placeholder="Dinner with clients at 7" value="${esc(S.note)}"><button class="btn" ${S.busy ? 'disabled' : ''}>Style me</button></form><p>${S.msg ? esc(S.msg) : S.busy ? 'Claude is going through your wardrobe' : S.ai ? 'Tell Claude your plans, mood or dress code.' : 'Tell the stylist your plans for the day.'}</p></div>
   </section><div class="r">${L ? `<section class="panel"><header><div><p class="by">Today's outfit, ${S.by === 'claude' ? 'styled by Claude' : 'styled from your wardrobe'}</p><h2>${esc(L.title)}</h2></div></header>
     ${board(L.ids, true)}
+    <div class="info"><h3>What to wear</h3>${listed(L.ids)}</div>
     <div class="why"><div><h3>Why it suits the weather</h3><p>${esc(L.weather)}</p></div><div><h3>Why the colours work</h3><p>${esc(L.colour)}</p>${plate(L.book)}</div></div>
     <div class="acts">${S.sky ? '' : `<button class="btn" data-wear>${worn && worn.items.join() === L.ids.join() ? 'Wearing this today' : 'Wear this today'}</button>`}<button class="btn alt" data-shuffle>Shuffle</button></div>
     <p class="small soft" style="margin-top:12px">${S.must ? `Built around your ${esc(say(S.must))}. <button class="link" data-free>Show any outfit</button>` : 'Tap any piece to swap it.'}</p>
-    ${L.ids.some(i => I(i)?.category === 'shoes') ? '' : `<p class="small soft" style="margin-top:6px">${S.items.some(i => i.category === 'shoes') ? 'Your shoes are in the laundry, so this leaves them out.' : 'Add a pair of shoes to complete your outfits. <button class="link" data-add>Add shoes</button>'}</p>`}
+    ${L.ids.some(i => I(i)?.category === 'shoes') ? '' : `<p class="small soft" style="margin-top:6px">${S.items.some(i => i.category === 'shoes' && !i.special && i.laundry) ? 'Your shoes are in the laundry, so this leaves them out.' : S.items.some(i => i.category === 'shoes' && i.special) ? 'Your other shoes are kept for special occasions, so this leaves them out.' : 'Add a pair of shoes to complete your outfits. <button class="link" data-add>Add shoes</button>'}</p>`}
     <div class="occ chips" role="group" aria-label="Occasion">${Object.entries(OCC).map(([k, [n]]) => `<button class="chip" data-occ="${k}" aria-pressed="${k === S.occ}">${n}</button>`).join('')}</div></section>
-    ${alts.length ? `<section class="alts"><h2>${alts.length === 1 ? 'One alternative' : 'Two alternatives'}</h2>${alts.map(([l, i]) => `<article class="altc">${board(l.ids)}<div><h3>${esc(l.title)}</h3><p>${esc(l.colour.split(/(?<=\.)\s/)[0])}</p><button class="btn alt" data-pick="${i}">Choose this</button></div></article>`).join('')}</section>` : ''}`
+    ${alts.length ? `<section class="alts"><h2>${alts.length === 1 ? 'One alternative' : 'Two alternatives'}</h2>${alts.map(([l, i]) => `<article class="altc">${board(l.ids)}<div><h3>${esc(l.title)}</h3><p>${esc(l.ids.map(I).filter(Boolean).map(called).join(', '))}.</p><button class="btn alt" data-pick="${i}">Choose this</button></div></article>`).join('')}</section>` : ''}`
     : `<section class="panel" style="display:block"><h2>Not enough to dress you yet</h2><p style="margin:10px 0 18px">Add ${esc(S.missing.join(', ')) || 'more clothes'} that ${S.missing.length > 1 ? 'are' : 'is'} not in the laundry, and today's outfit appears here.</p><button class="btn" data-add>Add clothes</button></section>`}</div></div>`;
 }
 function applyWeather(w) { S.w = w; setSky({ kind: w.kind, phase: w.phase, wind: w.wind, heavy: /Heavy|Thunder/.test(w.words) ? 1 : /Light|drizzle/i.test(w.words) ? .2 : .55 }); restyle(); }
@@ -182,15 +184,16 @@ function form(i, isNew) {
   <div class="two"><label>Colour<span class="colr"><input type="color" name="color" id="f-color" value="${esc(i.color)}"><span id="cname">${nameOf(i.color)}</span></span></label><label>Pattern<select name="pattern" id="f-pat">${opt([['solid', 'Plain'], ['stripe', 'Striped'], ['check', 'Checked'], ['denim', 'Denim'], ['knit', 'Knit']], i.pattern)}</select></label></div>
   <div class="two"><label><span id="wl">Warmth</span><input type="range" name="warmth" id="f-warm" min="1" max="5" value="${+i.warmth}"><span class="ends" id="we"></span></label><label>Dressiness<input type="range" name="formality" id="f-form" min="1" max="5" value="${+i.formality}"><span class="ends"><span>Sporty</span><span>Formal</span></span></label></div>
   <div class="two"><label>Material<input name="material" id="f-mat" maxlength="40" placeholder="Linen" value="${esc(i.material)}"></label><label>Price<input name="price" id="f-price" type="number" min="0" step="0.01" inputmode="decimal" placeholder="Optional" value="${esc(i.price)}"></label></div>
-  <div class="two" style="gap:0 14px"><label class="ck"><input type="checkbox" name="waterproof" id="f-wp" ${i.waterproof ? 'checked' : ''}>Waterproof</label><label class="ck"><input type="checkbox" name="fav" id="f-fav" ${i.fav ? 'checked' : ''}>Favourite</label><label class="ck"><input type="checkbox" name="laundry" id="f-l" ${i.laundry ? 'checked' : ''}>In the laundry</label></div>
+  <div class="two" style="gap:0 14px"><label class="ck"><input type="checkbox" name="waterproof" id="f-wp" ${i.waterproof ? 'checked' : ''}>Waterproof</label><label class="ck"><input type="checkbox" name="fav" id="f-fav" ${i.fav ? 'checked' : ''}>Favourite</label><label class="ck"><input type="checkbox" name="laundry" id="f-l" ${i.laundry ? 'checked' : ''}>In the laundry</label><label class="ck"><input type="checkbox" name="special" id="f-sp" ${i.special ? 'checked' : ''}>Special occasions only</label></div>
   <div class="acts"><button class="btn">${isNew ? 'Add to wardrobe' : 'Save'}</button>${isNew ? '' : `<button type="button" class="btn alt" data-around="${i.id}">Build an outfit</button><button type="button" class="btn bad" data-del="${i.id}">Delete</button>`}</div></form>`);
   kinds(i.kind); const F = $('#itemf'), show = () => { const c = draft.useCut && draft.cut ? draft.cut : draft.src; $('#prev').replaceChildren(Object.assign(new Image(), { src: photo.toUrl(c), alt: 'Your photo' })); };
   if (isNew) { show(); $('#cutc').onchange = e => { draft.useCut = e.target.checked; if (draft.useCut && !draft.cut) toast('No plain background found. Try changing the strength.'); show(); }; $('#tol').onchange = e => { draft.cut = photo.cut(draft.src, +e.target.value); if (!draft.cut) toast('That strength removes too much or too little.'); show(); }; if (!draft.cut) $('#tagmsg').textContent = 'The background is too busy to remove, so the whole photo is kept.'; }
   F.elements.category.onchange = e => { kinds(); if (isNew) { F.elements.warmth.value = WARM[e.target.value]; F.elements.formality.value = FORM[e.target.value]; } };
+  F.elements.kind.onchange = e => { if (isNew && F.elements.category.value === 'shoes') F.elements.special.checked = e.target.value === 'loafer'; };
   F.elements.color.oninput = e => $('#cname').textContent = nameOf(e.target.value);
   F.onsubmit = safe(async e => {
     e.preventDefault(); const d = new FormData(F), b = F.querySelector('.acts .btn'); b.disabled = true;
-    try { const row = { ...i, ...Object.fromEntries(d), warmth: +d.get('warmth'), formality: +d.get('formality'), price: +d.get('price') || null, colorName: nameOf(d.get('color')) }; for (const k of ['waterproof', 'fav', 'laundry']) row[k] = d.has(k);
+    try { const row = { ...i, ...Object.fromEntries(d), warmth: +d.get('warmth'), formality: +d.get('formality'), price: +d.get('price') || null, colorName: nameOf(d.get('color')) }; for (const k of ['waterproof', 'fav', 'laundry', 'special']) row[k] = d.has(k);
       if (isNew) row.image = (await api('image', 'POST', { image: photo.toUrl(draft.useCut && draft.cut ? draft.cut : draft.src) })).url;
       await api('items/' + row.id, 'PUT', row); S.items = S.items.filter(x => x.id !== row.id).concat(row);
     } finally { b.disabled = false; }
@@ -200,7 +203,7 @@ function form(i, isNew) {
 
 // ---------- trips ----------
 let dest = null;
-const PURP = { everyday: 'Sightseeing', work: 'Business', evening: 'Smart evenings', active: 'Outdoors' };
+const PURP = { everyday: 'Sightseeing', work: 'Business', evening: 'Smart evenings', special: 'Special occasion', active: 'Outdoors' };
 function drawTrips() {
   const t = S.trips.find(x => x.id === S.trip); if (t) return drawTrip(t);
   const a = wx.addDays(today(), 3), b = wx.addDays(today(), 6);
@@ -257,7 +260,7 @@ document.addEventListener('click', safe(async e => {
   else if (has('retry')) { S.err = ''; drawToday(); refresh(); }
   else if (has('gps')) { mem.set('place', null); S.place = null; go(); }
   else if (has('sky')) { const p = $('#phase').value; close(); previewSky(d.sky, p); }
-  else if (has('occ')) { S.occ = d.occ; mem.set('occ', S.occ); S.must = null; restyle(); drawToday(); await askClaude(); drawToday(); }
+  else if (has('occ')) { S.occ = d.occ; if (S.occ !== 'special') mem.set('occ', S.occ); S.must = null; restyle(); drawToday(); await askClaude(); drawToday(); }
   else if (has('shuffle')) { S.shuffle++; const was = S.looks[S.pick].ids.join(); restyle(); if (S.looks[0]?.ids.join() === was && S.looks[1]) S.looks.push(S.looks.shift()); drawToday(); }
   else if (has('free')) { S.must = null; restyle(); drawToday(); }
   else if (has('pick')) { S.pick = +d.pick; drawToday(); $('.panel').scrollIntoView({ block: 'nearest' }); }

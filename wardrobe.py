@@ -156,9 +156,13 @@ Every outfit needs an upper layer, one pair of pants or shorts, and one pair of 
 
 The person's taste is clean, minimal and old money. Use the fewest pieces that suit the weather, usually one or two upper layers. Prefer classic shapes and natural cloth: shirts, fine knitwear, quarter zips, wool coats, chinos, wool trousers, loafers, leather boots. Keep to quiet colours and at most one pattern. Leave hoodies, puffers, caps and technical pieces out unless the weather or an active occasion really needs them. A watch and a belt that matches the shoes are enough.
 
+Rules from the person, which come before taste: items marked special are only for special occasions. For everyday, work, sightseeing and business, the first layer is a T-shirt and never a full-sleeve shirt, as long as they own a T-shirt; polos and half-sleeve shirts are fine only on their own. For evenings and special occasions in cold weather, the first layer is a shirt.
+
 Colours must follow Sanzo Wada's "A Dictionary of Color Combinations". The request lists combinations from the book. Choose one per outfit whose colours are close to the clothes, put its number in combination, and name it with its colours in colour_reason. White is plain background and goes with any of them. If nothing is close, leave combination empty and say so. Never cite a combination that is not listed.
 
 Dress for the feels-like range across the whole day, including rain and wind. Avoid what was worn in the last few days.
+
+In both reasons, call each piece by its name from the wardrobe and include its colour.
 
 weather_reason: one or two sentences linking specific pieces to the actual numbers. colour_reason: one or two sentences on why these colours work together, naming the colours and the principle. title: two to four words. Plain, specific language, addressed to "you".
 
@@ -221,9 +225,18 @@ SAME = {"halfshirt": "shirt", "polo": "shirt", "turtleneck": "shirt", "beanie": 
 
 
 def settle(item):
+    """Brings older clothes up to date: the split categories, and what is kept for special occasions."""
+    item = sort_category(item)
+    if "special" not in item:
+        item["special"] = (item.get("category") == "shoes" and item.get("kind") == "loafer") or \
+            (item.get("category") == "perfume" and bool(re.search(r"ac?qua.{0,3}di.{0,3}gi[oò]", item.get("name") or "", re.I)))
+    return item
+
+
+def sort_category(item):
     """Moves clothes saved before a category was split into the right new one. Items marked v2 are left alone."""
     if item.get("v"):
-        return item
+        return {**item}
     cat, kind = item.get("category"), item.get("kind")
     words = f"{item.get('name', '')} {item.get('material', '')}".lower()
     if cat in ("shirt", "tshirt", "sweatshirt", "quarterzip") and re.search(r"turtle|roll.?neck|polo.?neck", words):
@@ -260,13 +273,16 @@ def wearable(look, items):
 def closet(db):
     items = {k: settle(v) for k, v in db["items"].items() if not v.get("laundry")}
     keys = ("id", "name", "category", "kind", "colorName", "color", "pattern", "material", "warmth",
-            "formality", "waterproof", "fav")
+            "formality", "waterproof", "fav", "special")
     return items, [{k: i[k] for k in keys if i.get(k) not in (None, "", False)} for i in items.values()]
 
 
 def ai_style(body):
     db = STORE.load()
     items, listing = closet(db)
+    if body.get("occasion") != "special":
+        items = {k: v for k, v in items.items() if not v["special"]}
+        listing = [x for x in listing if x["id"] in items]
     recent = sorted(db["wears"].values(), key=lambda w: w["date"])[-7:]
     out = ask_claude(Looks, "Choose three clearly different outfits for today, best first.\n\n" + json.dumps({
         "weather": body.get("weather"), "occasion": body.get("occasion"),
@@ -286,7 +302,9 @@ def ai_trip(body):
                          "destination": body.get("place"), "days": body.get("days"),
                          "note": str(body.get("note") or "")[:600], "combinations": combinations(), "wardrobe": listing},
                          ensure_ascii=False), STYLIST)
-    return {"days": [x for x in (wearable(d, items) for d in out.days) if x]}
+    plain = {k: v for k, v in items.items() if not v["special"]}
+    kind = {d.get("date"): d.get("occasion") for d in body.get("days") or [] if isinstance(d, dict)}
+    return {"days": [x for x in (wearable(d, items if kind.get(d.date) == "Special occasion" else plain) for d in out.days) if x]}
 
 
 def ai_tag(body):
