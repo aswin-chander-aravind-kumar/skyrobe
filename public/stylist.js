@@ -193,3 +193,62 @@ export function planTrip(items, days, occs, seeds = []) {
   days.forEach((w, n) => { const r = plan(items, w, { occasion: occs[n], used, trip: true, count: 1, seed: 'trip' + (seeds[n] || 0) + (seeds[n] ? n : '') }); if (!r.looks.length) return out.push(null); r.looks[0].ids.forEach(i => used[i] = (used[i] || 0) + 1); out.push(r.looks[0]); });
   return out;
 }
+
+// ---- changing one piece ----
+const isCore = i => CLOTHES.includes(roleOf(i)) || i.category === 'shoes';
+const matches = (a, b) => nameOf(a.color) === nameOf(b.color) || (gap(tone(a).h, tone(b).h) < 40 && Math.abs(tone(a).l - tone(b).l) < .16);
+// How well a whole outfit works, on the same terms the stylist uses to pick one.
+export function fit(all, w, occasion) {
+  const f = OCC[occasion]?.[1] ?? 3.2, casual = ['everyday', 'work'].includes(occasion), core = all.filter(isCore), up = core.filter(i => ['outer', 'mid', 'base'].includes(roleOf(i)));
+  const bot = core.find(i => roleOf(i) === 'bottom'), shoes = core.find(i => i.category === 'shoes'), forms = core.map(i => +i.formality);
+  let s = harmony(core) * 3.4 + (up.length ? upperScore(up, w, f, casual) : -9) - (Math.max(...forms) - Math.min(...forms) > 2 ? 1.2 : 0);
+  for (const i of [bot, shoes]) if (i) s += (f > 1.5 ? classic(i) : 0) - Math.abs(i.formality - f) ** 1.5 * .55;
+  if (bot) s += bot.category === 'shorts' ? Math.max(-9, Math.min(1.5, (w.feelsHi - 21) * .5)) - (f > 3 ? 3 : 0) : -Math.abs(bot.warmth - (w.feelsLo < 7 ? 4 : w.feelsLo < 16 ? 3 : 2)) * .3;
+  if (shoes && wetDay(w)) s += shoes.waterproof ? 1.3 : -.7;
+  if (casual && up.some(i => i.category === 'shirt')) s -= 2;
+  for (const i of all) {
+    if (i.special && occasion !== 'special') s -= 3;
+    if (i.category === 'belt' && shoes && shoes.kind !== 'sneaker') s += matches(i, shoes) ? 1 : -1;
+    if (['watch', 'glasses'].includes(i.category)) s -= Math.abs(i.formality - f) * .3;
+    if (i.kind === 'sun' && (w.uv < 3 || wetDay(w))) s -= 2;
+    if (i.category === 'perfume') s -= Math.abs(i.warmth - (w.feelsHi > 21 ? 1 : w.feelsHi > 12 ? 2.6 : 5)) * .4;
+  }
+  return s;
+}
+// Says what one change does to an outfit, and how the whole of it then looks.
+export function compare(before, after, was, now, w, occasion) {
+  const f = x => +x.formality, r = roleOf(was), where = r === 'bottom' ? 'below the waist' : r === 'shoes' ? 'at your feet' : ['outer', 'mid', 'base'].includes(r) ? 'on top' : 'in the details';
+  const change = [], overall = [];
+  if (!now && r === 'perfume') change.push(`Without the ${was.name}, nothing you see changes; you just go without a scent.`);
+  else if (!now) change.push(`Without the ${called(was)}, the outfit is simpler${['outer', 'mid', 'base'].includes(r) ? ' and lighter' : ''}.`);
+  else {
+    const a = tone(was), b = tone(now), bits = [], scent = r === 'perfume';
+    if (scent) bits.push(+now.warmth > +was.warmth ? 'a richer scent' : +now.warmth < +was.warmth ? 'a fresher scent' : 'a scent of similar weight');
+    else {
+      if (Math.abs(a.l - b.l) > .1) bits.push(`a ${b.l > a.l ? 'lighter' : 'darker'} shade ${where}`);
+      else if (nameOf(was.color) !== nameOf(now.color)) bits.push(`${nameOf(now.color)} in place of ${nameOf(was.color)} ${where}`);
+      if (a.neutral && !b.neutral) bits.push('more colour'); else if (!a.neutral && b.neutral) bits.push('a quieter colour');
+      const busy = i => ({ stripe: 'stripes', check: 'a check' })[i.pattern];
+      if (busy(now) && !busy(was)) bits.push(`${busy(now)} instead of a plain surface`); else if (busy(was) && !busy(now)) bits.push('a plainer surface');
+      if (f(now) - f(was) >= 1) bits.push('a dressier feel'); else if (f(was) - f(now) >= 1) bits.push('a more relaxed feel');
+      if (isCore(was)) { if (now.warmth - was.warmth >= 1) bits.push('more warmth'); else if (was.warmth - now.warmth >= 1) bits.push('less warmth'); }
+    }
+    change.push(`Swapping the ${called(was)} for the ${called(now)} gives you ${bits.length ? list(bits) : 'much the same shade and feel, so the change is subtle'}.`);
+  }
+  const core = after.filter(isCore), up = core.filter(i => ['outer', 'mid', 'base'].includes(roleOf(i))), bot = core.find(i => roleOf(i) === 'bottom'), shoes = core.find(i => i.category === 'shoes'), belt = after.find(i => i.category === 'belt');
+  const mean = sum(core, f) / core.length, mood = mean >= 3.6 ? 'polished' : mean >= 2.7 ? 'smart but relaxed' : mean >= 2 ? 'casual' : 'sporty';
+  const shades = [...new Set(core.map(i => nameOf(i.color)))], d = bot && up[0] ? Math.abs(tone(up[0]).l - tone(bot).l) : 0;
+  overall.push(`Overall it looks ${mood}, in ${list(shades)}, with ${d > .28 ? 'a clear contrast between top and bottom' : d > .1 ? 'a soft contrast between top and bottom' : 'top and bottom close in depth, which makes one long line'}.`);
+  const m0 = bookMatch(before.filter(isCore)), m1 = bookMatch(core);
+  if (isCore(was)) overall.push(m1?.follows ? `The colours ${m0?.follows && m0.n === m1.n ? 'still follow' : 'now follow'} combination ${m1.n} in Sanzo Wada's book.` : m0?.follows ? "The colours no longer follow a combination in Sanzo Wada's book." : '');
+  const want = need((w.feelsLo * 2 + w.feelsHi) / 3), warm = sum(up, i => +i.warmth);
+  if (['outer', 'mid', 'base'].includes(r)) overall.push(warm < want - 2.4 ? `It is light for a day that feels like ${fmt.t(w.feelsLo)} to ${fmt.t(w.feelsHi)}.` : warm > want + 2.6 ? `It is warm for a day that feels like ${fmt.t(w.feelsLo)} to ${fmt.t(w.feelsHi)}.` : 'It still suits the temperature.');
+  if (wetDay(w) && was.waterproof && !now?.waterproof) overall.push(`You lose the waterproof ${noun(was)} on a wet day.`);
+  if (belt && shoes && shoes.kind !== 'sneaker' && ['belt', 'shoes'].includes(r)) overall.push(matches(belt, shoes) ? 'The belt and shoes match.' : `The ${nameOf(belt.color)} belt does not match the ${nameOf(shoes.color)} shoes, so change ${r === 'shoes' ? 'the belt' : 'the shoes'} too.`);
+  if (now && isCore(now)) { const others = core.filter(i => i !== now), avg = sum(others, f) / Math.max(1, others.length); if (Math.abs(f(now) - avg) > 1.6) overall.push(`The ${noun(now)} ${/s$/.test(noun(now)) ? 'are' : 'is'} noticeably ${f(now) > avg ? 'dressier' : 'more casual'} than the rest.`); }
+  if (now?.special && occasion !== 'special') overall.push(`You keep the ${now.name} for special occasions.`);
+  if (now?.category === 'shirt' && ['everyday', 'work'].includes(occasion)) overall.push(`You prefer a T-shirt as the first layer for ${occasion === 'work' ? 'work' : 'every day'}.`);
+  const gain = fit(after, w, occasion) - fit(before, w, occasion);
+  const verdict = gain > .6 ? 'This is a stronger outfit than the one before.' : gain > -1 ? 'It works about as well as the one before.' : gain > -3 ? 'It works, though the one before is the better match.' : 'The one before is clearly the better match for today.';
+  return { change: change.join(' '), overall: overall.filter(Boolean).join(' '), verdict };
+}

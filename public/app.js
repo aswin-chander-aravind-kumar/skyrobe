@@ -3,7 +3,7 @@ import { nameOf } from './color.js';
 import { setSky, runSky } from './sky.js';
 import { SEASONS, seasonFor, setSeason, runSeason } from './season.js';
 import * as wx from './weather.js';
-import { PLATES, CATS, OCC, roleOf, sortLook, plan, planTrip, explain, occasionFrom, fmt, say, called } from './stylist.js';
+import { PLATES, CATS, OCC, roleOf, sortLook, plan, planTrip, explain, occasionFrom, fmt, say, called, fit, compare } from './stylist.js';
 import * as photo from './cutout.js';
 import { zip } from './zip.js';
 
@@ -31,7 +31,7 @@ function board(ids, tap) {
   const up = all.filter(i => ['outer', 'mid', 'base'].includes(roleOf(i))), low = all.filter(i => ['bottom', 'shoes'].includes(roleOf(i))), ex = all.filter(i => !up.includes(i) && !low.includes(i));
   return `<div class="board"><div class="n${up.length}">${up.map(p).join('')}</div><div>${low.map(p).join('')}${ex.length ? `<div class="extras">${ex.map(p).join('')}</div>` : ''}</div></div>`;
 }
-const listed = ids => `<ul class="pieces">${ids.map(I).filter(Boolean).map(i => `<li><i class="dot" style="background:${esc(i.color)}"></i><span><b>${esc(i.name)}</b>${i.category === 'perfume' ? 'perfume' : esc(say(i))}</span></li>`).join('')}</ul>`;
+const listed = (ids, edit) => `<ul class="pieces">${ids.map(I).filter(Boolean).map(i => `<li><i class="dot" style="background:${esc(i.color)}"></i><span><b>${esc(i.name)}</b>${i.category === 'perfume' ? 'perfume' : esc(say(i))}</span>${edit ? `<button class="link" data-swap="${i.id}" aria-label="Change ${esc(i.name)}">Change</button>` : ''}</li>`).join('')}</ul>`;
 const swatches = ids => { const seen = new Set(); return `<div class="sw">${ids.map(I).filter(i => i && !['perfume', 'watch', 'glasses'].includes(i.category)).filter(i => !seen.has(nameOf(i.color)) && seen.add(nameOf(i.color))).map(i => `<span><i class="dot" style="background:${esc(i.color)}"></i>${nameOf(i.color)}</span>`).join('')}</div>`; };
 function open(html) { sheet.innerHTML = `<div class="in">${html}</div>`; if (!sheet.open) sheet.showModal(); sheet.scrollTop = 0; }
 const close = () => sheet.close(), head = (t, s = '') => `<header><div><h2>${t}</h2>${s ? `<p class="soft small">${s}</p>` : ''}</div><button class="x" data-close aria-label="Close">×</button></header>`;
@@ -42,18 +42,18 @@ const recent = () => { const r = {}, now = wx.day(today()); for (const w of S.we
 // Remembers what Shuffle has shown today, so it moves on to new outfits until the good ones run out.
 function shuffle() {
   const key = [today(), S.occ, S.must?.id].join(), old = mem.get('shown'), list = old?.key === key ? old.list : S.past, has = new Set(list.map(x => x.join()));
-  S.past = [...list, ...S.looks.map(l => l.ids).filter(x => !has.has(x.join()))].slice(-400); mem.set('shown', { key, list: S.past }); S.shuffle++;
+  S.past = [...list, ...S.looks.map(l => l.ids).filter(x => !has.has(x.join()))].slice(-400); mem.set('shown', { key, list: S.past }); mem.set('mine', null); S.shuffle++;
 }
 function restyle() {
   if (!S.w) return; const r = plan(S.items, S.w, { occasion: S.occ, seed: S.w.date + S.shuffle, recent: recent(), must: S.must, count: 3, shown: S.past });
   if (r.again) { S.past = []; mem.set('shown', null); }
-  S.looks = r.looks; S.missing = r.missing; S.pick = 0; S.by = 'mac';
+  S.looks = r.looks; S.missing = r.missing; S.pick = 0; S.by = 'mac'; applyMine();
 }
 const brief = w => ({ date: w.date, summary: w.words, feels_like_low_c: Math.round(w.feelsLo), feels_like_high_c: Math.round(w.feelsHi), rain_chance_percent: w.rain, rainiest_hour: w.rainAt, wind_kmh: Math.round(w.wind), uv_index: w.uv, kind: w.dayKind });
 const plate = n => { const p = PLATES.find(x => x.n === n); return p ? `<figure class="plate"><div>${p.colours.map(c => `<i style="background:${c[1]}" title="${esc(c[0])}"></i>`).join('')}</div><figcaption>Combination ${n}</figcaption></figure>` : ''; };
 const fromAI = l => { const all = l.item_ids.map(I).filter(Boolean); return { ids: sortLook(all).map(i => i.id), title: l.title, weather: l.weather_reason, colour: l.colour_reason, book: l.combination }; };
 async function askClaude(force) {
-  if (!S.ai || S.sky || S.must || !S.w || S.missing.length) return;
+  if (!S.ai || S.sky || S.must || !S.w || S.missing.length || (!force && S.looks.some(l => l.orig))) return;
   const key = [S.w.date, S.occ, S.place.name, S.note, S.items.filter(i => !i.laundry).length, S.items.filter(i => i.special).length, 'v2'].join('|'), old = mem.get('ai');
   const use = looks => { S.looks = looks.map(fromAI); S.pick = 0; S.by = 'claude'; };
   if (!force && old?.key === key && old.looks.every(l => l.item_ids.every(I))) return use(old.looks);
@@ -91,10 +91,10 @@ function drawToday() {
     <div class="ask"><form id="askf"><input id="note" maxlength="300" autocomplete="off" aria-label="Tell the stylist your plans" placeholder="Dinner with clients at 7" value="${esc(S.note)}"><button class="btn" ${S.busy ? 'disabled' : ''}>Style me</button></form><p>${S.msg ? esc(S.msg) : S.busy ? 'Claude is going through your wardrobe' : S.ai ? 'Tell Claude your plans, mood or dress code.' : 'Tell the stylist your plans for the day.'}</p></div>
   </section><div class="r">${L ? `<section class="panel"><header><div><p class="by">Today's outfit, ${S.by === 'claude' ? 'styled by Claude' : 'styled from your wardrobe'}</p><h2>${esc(L.title)}</h2></div></header>
     ${board(L.ids, true)}
-    <div class="info"><h3>What to wear</h3>${listed(L.ids)}</div>
+    <div class="info"><h3>What to wear</h3>${listed(L.ids, true)}</div>
     <div class="why"><div><h3>Why it suits the weather</h3><p>${esc(L.weather)}</p></div><div><h3>Why the colours work</h3><p>${esc(L.colour)}</p>${plate(L.book)}</div></div>
     <div class="acts">${S.sky ? '' : `<button class="btn" data-wear>${worn && worn.items.join() === L.ids.join() ? 'Wearing this today' : 'Wear this today'}</button>`}<button class="btn alt" data-shuffle>Shuffle</button></div>
-    <p class="small soft" style="margin-top:12px">${S.must ? `Built around your ${esc(say(S.must))}. <button class="link" data-free>Show any outfit</button>` : 'Tap any piece to swap it.'}</p>
+    <p class="small soft" style="margin-top:12px">${S.must ? `Built around your ${esc(say(S.must))}. <button class="link" data-free>Show any outfit</button>` : L.orig ? 'You changed this outfit. <button class="link" data-undo>Go back to the original</button>' : 'Change any one piece to see how the outfit would look.'}</p>
     ${L.ids.some(i => I(i)?.category === 'shoes') ? '' : `<p class="small soft" style="margin-top:6px">${S.items.some(i => i.category === 'shoes' && !i.special && i.laundry) ? 'Your shoes are in the laundry, so this leaves them out.' : S.items.some(i => i.category === 'shoes' && i.special) ? 'Your other shoes are kept for special occasions, so this leaves them out.' : 'Add a pair of shoes to complete your outfits. <button class="link" data-add>Add shoes</button>'}</p>`}
     <div class="occ chips" role="group" aria-label="Occasion">${Object.entries(OCC).map(([k, [n]]) => `<button class="chip" data-occ="${k}" aria-pressed="${k === S.occ}">${n}</button>`).join('')}</div></section>
     ${alts.length ? `<section class="alts"><h2>${alts.length === 1 ? 'One alternative' : 'Two alternatives'}</h2>${alts.map(([l, i]) => `<article class="altc">${board(l.ids)}<div><h3>${esc(l.title)}</h3><p>${esc(l.ids.map(I).filter(Boolean).map(called).join(', '))}.</p><button class="btn alt" data-pick="${i}">Choose this</button></div></article>`).join('')}</section>` : ''}`
@@ -134,14 +134,43 @@ function cityPicker(inp, box, done) {
   let n = 0, tm; inp.addEventListener('input', () => { clearTimeout(tm); const q = inp.value.trim(), k = ++n; if (q.length < 2) return box.replaceChildren(); tm = setTimeout(async () => {
     try { const r = await wx.search(q); if (k !== n) return; box.innerHTML = r.length ? r.map((p, i) => `<button type="button" data-i="${i}">${esc(p.name)}<span>${esc(p.region)}</span></button>`).join('') : '<p class="small soft" style="padding:12px 14px">No place with that name.</p>'; box.onclick = e => { const b = e.target.closest('[data-i]'); if (b) { n++; box.replaceChildren(); done(r[b.dataset.i]); } }; } catch { box.innerHTML = '<p class="small soft" style="padding:12px 14px">Place search is not answering.</p>'; } }, 250); });
 }
+// Change one piece: choose a replacement, see the whole outfit and what it does, then keep it or not.
+let swapN = 0;
+const swapped = (L, k, to) => sortLook(L.ids.filter(x => x !== k).concat(to || []).map(I).filter(Boolean));
 function swapSheet(k) {
-  const old = I(k), L = S.looks[S.pick], pool = S.items.filter(i => !i.laundry && i.id !== k && (roleOf(old) === 'base' || roleOf(old) === 'mid' || roleOf(old) === 'outer' ? roleOf(i) === roleOf(old) : roleOf(i) === roleOf(old)));
-  open(`${head('Swap the ' + esc(say(old)), esc(old.name))}<div class="grid" style="grid-template-columns:repeat(3,1fr)">${pool.map(i => card(i, 'data-to')).join('') || '<p class="soft">Nothing else of this kind is available.</p>'}</div><div class="acts">${['top', 'bottom', 'shoes'].includes(roleOf(old)) ? '' : `<button class="btn alt" data-to="">Leave it out</button>`}<button class="btn alt" data-around="${old.id}">Build an outfit around it</button></div>`);
-  sheet.querySelectorAll('[data-to]').forEach(b => b.onclick = () => {
-    const ids = L.ids.filter(x => x !== k).concat(b.dataset.to || []), all = sortLook(ids.map(I));
-    if (!all.some(i => ['base', 'mid'].includes(roleOf(i)))) return toast('Keep at least one top in the outfit.');
-    S.looks[S.pick] = { ids: all.map(i => i.id), ...explain(all, S.w, S.occ) }; S.by = 'mac'; close(); drawToday();
-  });
+  swapN++;
+  const old = I(k), L = S.looks[S.pick], r = roleOf(old), was = fit(L.ids.map(I).filter(Boolean), S.w, S.occ);
+  const pool = S.items.filter(i => !i.laundry && !L.ids.includes(i.id) && roleOf(i) === r).map(i => [fit(swapped(L, k, i.id), S.w, S.occ) - was, i]).sort((a, b) => b[0] - a[0]);
+  const canDrop = !['bottom', 'shoes'].includes(r) && swapped(L, k).some(i => ['base', 'mid'].includes(roleOf(i)));
+  open(`${head('Change the ' + esc(say(old)), `You have ${pool.length || 'no'} other${pool.length === 1 ? ' piece' : ' pieces'} that could take the place of ${esc(old.name)}.`)}<div class="grid swaps">${pool.map(([g, i], n) => `<div>${card(i, 'data-to')}<span class="fit">${i.special && S.occ !== 'special' ? 'Special occasions only' : !n && g > -3 ? 'Best match' : g > -1 ? 'Good match' : g > -3 ? 'Works' : 'Weaker match'}</span></div>`).join('')}</div><div class="acts">${canDrop ? '<button class="btn alt" data-to="">Leave it out</button>' : ''}<button class="btn alt" data-around="${old.id}">Build an outfit around it</button></div>`);
+  sheet.scrollTop = 0;
+  sheet.querySelectorAll('[data-to]').forEach(b => b.onclick = () => previewSwap(k, b.dataset.to));
+}
+function previewSwap(k, to) {
+  const L = S.looks[S.pick], old = I(k), now = to ? I(to) : null, before = L.ids.map(I).filter(Boolean), after = swapped(L, k, to), ids = after.map(i => i.id), c = compare(before, after, old, now, S.w, S.occ), n = ++swapN;
+  open(`${head('How it would look', now ? `${esc(now.name)} instead of ${esc(old.name)}` : `Without ${esc(old.name)}`)}${board(ids)}
+  <div class="why" id="cmp" aria-live="polite"><div><h3>What changes</h3><p data-c>${esc(c.change)}</p></div><div><h3>The whole outfit</h3><p data-o>${esc(c.overall)}</p></div><p class="verdict">${esc(c.verdict)}</p></div>
+  ${S.ai ? '<p class="small soft" id="cmpby" style="margin:-6px 0 14px">Claude is looking at the change</p>' : ''}
+  <div class="acts"><button class="btn" id="keep">Use this outfit</button><button class="btn alt" id="other">Try another</button><button class="btn alt" data-close>Keep the original</button></div>`);
+  sheet.scrollTop = 0;
+  if (to) sheet.querySelectorAll('.board .piece')[ids.indexOf(to)]?.classList.add('new');
+  $('#other').onclick = () => swapSheet(k);
+  $('#keep').onclick = () => {
+    const orig = L.orig || { ...L, by: S.by }; S.looks[S.pick] = { ids, ...explain(after, S.w, S.occ), orig }; S.by = 'mac';
+    if (!S.sky) mem.set('mine', { date: S.w.date, occ: S.occ, ids }); close(); drawToday(); toast('Outfit changed');
+  };
+  if (!S.ai) return;
+  const key = [L.ids.join(), ids.join(), S.occ, S.w.date].join('|'), put = x => { if (n !== swapN || !sheet.open || !$('#cmp')) return; $('[data-c]', sheet).textContent = x.change; $('[data-o]', sheet).textContent = x.overall; $('.verdict', sheet).hidden = true; $('#cmpby').textContent = 'Described by Claude.'; };
+  if (told.has(key)) return put(told.get(key));
+  api('ai/swap', 'POST', { weather: brief(S.w), occasion: S.occ, before: L.ids, after: ids }).then(x => { told.set(key, x); put(x); }).catch(e => { console.warn(e.message); if (n === swapN && $('#cmpby')) $('#cmpby').textContent = 'Claude could not answer, so this is the built-in description.'; });
+}
+const told = new Map();
+// Puts back an outfit changed earlier today, so a refresh does not lose it.
+function applyMine() {
+  const m = mem.get('mine'); if (!m || S.sky || S.must || S.past.length || m.date !== S.w.date || m.occ !== S.occ || !S.looks.length) return false;
+  const all = m.ids.map(I); if (!all.every(i => i && !i.laundry)) return false;
+  if (S.looks[0].ids.join() !== m.ids.join()) S.looks[0] = { ids: m.ids, ...explain(all, S.w, S.occ), orig: { ...S.looks[0], by: 'mac' } };
+  return true;
 }
 
 // ---------- collection ----------
@@ -271,6 +300,7 @@ document.addEventListener('click', safe(async e => {
   else if (has('free')) { S.must = null; S.past = []; restyle(); drawToday(); }
   else if (has('pick')) { S.pick = +d.pick; drawToday(); $('.panel').scrollIntoView({ block: 'nearest' }); }
   else if (has('swap')) swapSheet(d.swap);
+  else if (has('undo')) { const o = S.looks[S.pick].orig; S.by = o.by; S.looks[S.pick] = o; mem.set('mine', null); drawToday(); toast('Back to the original outfit'); }
   else if (has('around')) { const i = I(d.around); if (i.laundry) return toast('That piece is in the laundry.'); if (!S.live) return toast('Waiting for the weather. Try again in a moment.'); S.must = i; S.past = []; restyle(); close(); if (route() === 'today') drawToday(); else location.hash = 'today'; scrollTo(0, 0); }
   else if (has('wear')) { const w = { id: today(), date: today(), items: S.looks[S.pick].ids }; await api('wears/' + w.id, 'PUT', w); S.wears = S.wears.filter(x => x.id !== w.id).concat(w); drawToday(); toast('Logged. Tomorrow will avoid repeating these.'); }
   else if (has('cat')) { S.cat = d.cat; $('.tabs').querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x === b)); $('#cells').innerHTML = cells(); b.scrollIntoView({ inline: 'center', block: 'nearest' }); }
@@ -282,7 +312,7 @@ document.addEventListener('click', safe(async e => {
   else if (has('back')) { S.trip = null; drawTrips(); }
   else if (has('deltrip')) confirmSheet('Delete this trip?', 'The outfits and packing list will be removed. Your clothes stay.', 'Delete trip', async () => { await api('trips/' + S.trip, 'DELETE'); S.trips = S.trips.filter(t => t.id !== S.trip); S.trip = null; });
 }));
-document.addEventListener('submit', safe(async e => { if (e.target.id !== 'askf') return; e.preventDefault(); S.note = $('#note').value.trim(); const o = occasionFrom(S.note); if (o) S.occ = o; S.must = null; S.past = []; S.shuffle++; restyle(); if (S.ai && !S.sky) return askClaude(true); S.msg = o ? `Dressed for ${OCC[o][0].toLowerCase()}. Connect Claude for more specific requests.` : S.note ? 'Without Claude, the stylist only understands plans such as work, dinner, gym or coffee.' : ''; drawToday(); }));
+document.addEventListener('submit', safe(async e => { if (e.target.id !== 'askf') return; e.preventDefault(); S.note = $('#note').value.trim(); const o = occasionFrom(S.note); if (o) S.occ = o; S.must = null; S.past = []; mem.set('mine', null); S.shuffle++; restyle(); if (S.ai && !S.sky) return askClaude(true); S.msg = o ? `Dressed for ${OCC[o][0].toLowerCase()}. Connect Claude for more specific requests.` : S.note ? 'Without Claude, the stylist only understands plans such as work, dinner, gym or coffee.' : ''; drawToday(); }));
 document.addEventListener('input', e => { if (e.target.id === 'q') { S.q = e.target.value; $('#cells').innerHTML = cells(); } });
 document.addEventListener('change', e => { const t = e.target; if (t.id === 'sort') { S.sort = t.value; $('#cells').innerHTML = cells(); } if (t.id === 'unit') { fmt.unit = t.value; mem.set('unit', t.value); const by = S.by; if (by === 'mac') S.looks = S.looks.map(l => ({ ids: l.ids, ...explain(l.ids.map(I), S.w, S.occ) })); draw(); } if (t.id === 'season-pick') { mem.set('season', t.value); tint(); } if (t.id === 'cur') { mem.set('cur', t.value); draw(); } });
 $('#files').addEventListener('change', safe(async e => { queue = [...e.target.files]; e.target.value = ''; await next(); }));
